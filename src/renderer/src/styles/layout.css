@@ -163,9 +163,10 @@
   line-height: 1.45;
   padding: 4px 8px;
   border-radius: 5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* 长标题换行展示（Typora 式），不再截断省略——
+     悬挂缩进由各级 padding-left 天然承担（续行对齐缩进边） */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .outline-item:hover {

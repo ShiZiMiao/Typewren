@@ -35,7 +35,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   fontFamily: '',
   fontSize: 16,
-  lineHeight: 1.75,
+  lineHeight: 1.6,
   editorWidth: 1200,
   theme: 'system',
   autoSave: false,
@@ -44,6 +44,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   draftInterval: 30,
   autoPairs: true
 };
+
+/** 0.8.3 之前的行距默认值。存量 settings.json 里的 1.75 多为旧默认写入的
+ * "未定制"值，sanitize 时归一到新默认 1.6（对齐 Typora 纵向节奏，决策 #25）；
+ * 显式选过 1.75 的用户同样被归一，可在偏好设置里自行调回 */
+const LEGACY_LINE_HEIGHT_DEFAULT = 1.75;
 
 /** 各数值字段的合法区间（对话框与 sanitize 共用） */
 export const SETTINGS_LIMITS = {
@@ -82,6 +87,8 @@ function bool(value: unknown, fallback: boolean): boolean {
 export function sanitizeSettings(value: unknown): AppSettings {
   const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const L = SETTINGS_LIMITS;
+  const lineHeightRaw = num(raw.lineHeight, DEFAULT_SETTINGS.lineHeight);
+  const lineHeight = lineHeightRaw === LEGACY_LINE_HEIGHT_DEFAULT ? DEFAULT_SETTINGS.lineHeight : lineHeightRaw;
   return {
     fontFamily:
       typeof raw.fontFamily === 'string'
@@ -94,7 +101,7 @@ export function sanitizeSettings(value: unknown): AppSettings {
       DEFAULT_SETTINGS.fontSize
     ),
     lineHeight: clamp(
-      num(raw.lineHeight, DEFAULT_SETTINGS.lineHeight),
+      lineHeight,
       L.lineHeight.min,
       L.lineHeight.max,
       DEFAULT_SETTINGS.lineHeight

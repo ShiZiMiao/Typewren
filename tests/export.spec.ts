@@ -212,6 +212,32 @@ const quizData = [
     expect(para.indexOf('<w:br/>')).toBeLessThan(para.indexOf('第二行内容'));
   });
 
+  test('docx 软换行（单 \\n）同样出真 <w:br/>（与渲染端"软换行=换行"对齐）', async () => {
+    // 软换行 = 段落内单 \n（无行尾空格）；Milkdown 解析为 isInline hardbreak 节点
+    await loadContent(app, '第一行内容\n第二行内容\n');
+    try {
+      rmSync(DOCX_OUT);
+    } catch {
+      // 文件不存在则忽略
+    }
+    await triggerExport('docx');
+    await expectFileEventually(
+      DOCX_OUT,
+      (buf) => buf.length > 512 && buf.slice(0, 2).toString('latin1') === 'PK'
+    );
+
+    const extractDir = mkdtempSync(join(tmpdir(), 'typewren-docx-softbr-'));
+    const tar = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+    execSync(`"${tar}" -xf "${DOCX_OUT}" -C "${extractDir}" word/document.xml`);
+    const xml = readFileSync(join(extractDir, 'word', 'document.xml'), 'utf-8');
+    rmSync(extractDir, { recursive: true, force: true });
+
+    expect(xml).toContain('<w:br/>');
+    const para = xml.match(/<w:p[ >][\s\S]*?<\/w:p>/)?.[0] ?? '';
+    expect(para.indexOf('第一行内容')).toBeLessThan(para.indexOf('<w:br/>'));
+    expect(para.indexOf('<w:br/>')).toBeLessThan(para.indexOf('第二行内容'));
+  });
+
   test('docx 富结构：链接/引用/任务/有序列表/行内格式全落 XML', async () => {
     const RICH_MD = `# 标题一
 

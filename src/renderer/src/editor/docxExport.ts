@@ -87,13 +87,19 @@ function extractRuns(node: ProseNode): DocxText[] {
       // 'bold'/'italic'/'underline' 这类旧名在本 schema 不存在，判定恒 false，不写
       const markOf = (name: string): boolean => child.marks.some((m) => m.type.name === name);
       const link = child.marks.find((m) => m.type.name === 'link');
-      runs.push({
-        text: child.text ?? '',
+      const marks = {
         bold: markOf('strong'),
         italic: markOf('emphasis'),
         strike: markOf('strike_through'),
         code: markOf('inlineCode'),
         href: typeof link?.attrs.href === 'string' ? link.attrs.href : undefined
+      };
+      // 软换行（文本内的 \n）拆成 break run 出真 <w:br/>，与渲染端 pre-line 对齐；
+      // 不拆则 \n 原样落进 <w:t>，Word 里前后文本粘连
+      const parts = (child.text ?? '').split('\n');
+      parts.forEach((seg, i) => {
+        if (i > 0) runs.push({ text: '', break: true });
+        if (seg) runs.push({ text: seg, ...marks });
       });
     } else if (child.type.name === 'inline_math') {
       // 行内公式 Word 无对应物：转占位文本（与块级公式的 raw 占位同风格）

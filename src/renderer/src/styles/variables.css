@@ -40,11 +40,13 @@
   --editor-max-width: min(90vw, 1200px);
   /* 编辑器排版（偏好设置运行时覆盖；--editor-font-family 未设置时继承 body 字体栈） */
   --editor-font-size: 16px;
-  --editor-line-height: 1.75;
+  --editor-line-height: 1.6;
   --code-bg: #f5f6f8;
   --code-border: #e3e7ec;
-  --quote-bar: #c8ced6;
-  --table-head-bg: #f2f4f7;
+  --quote-bar: #dfe2e5;
+  --table-head-bg: #f8f8f8;
+  /* 分隔细线（hr 与 h1/h2 下划线，对齐 Typora 的 #e7e7e7/#eee） */
+  --rule-color: #e7e7e7;
 
   /* highlight.js token 颜色（亮色，One Light 风） */
   --hl-keyword: #a626a4;
@@ -87,6 +89,7 @@
   --code-border: #2b313a;
   --quote-bar: #4a5563;
   --table-head-bg: #262c33;
+  --rule-color: #3b434c;
 
   /* highlight.js token 颜色（暗色，One Dark 风） */
   --hl-keyword: #c678dd;

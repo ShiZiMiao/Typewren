@@ -52,7 +52,7 @@ test.describe('偏好设置', () => {
   test('打开对话框并展示默认值', async () => {
     await openSettings();
     await expect(app.window.locator('#settings-font-size')).toHaveValue('16');
-    await expect(app.window.locator('#settings-line-height')).toHaveValue('1.75');
+    await expect(app.window.locator('#settings-line-height')).toHaveValue('1.6');
     await expect(app.window.locator('#settings-editor-width')).toHaveValue('1200');
     await expect(app.window.locator('#settings-theme')).toHaveValue('system');
     await expect(app.window.locator('#settings-autosave')).not.toBeChecked();

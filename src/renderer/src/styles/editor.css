@@ -11,6 +11,38 @@
   word-wrap: break-word;
   caret-color: var(--accent);
   overflow-x: visible;
+  /* 软换行（mdast 文本节点内的 \n）渲染为真换行，对齐 Typora（决策 #25）：
+   * 不用 remark-breaks——那会把保存时的单 \n 改写成两空格+\\n 破坏往返保真；
+   * pre-line 只影响显示，文本内容/序列化一概不动。表格 th/td 自带
+   * white-space 声明不受继承影响（见表格节） */
+  white-space: pre-line;
+}
+
+/* pre-line 只留给 PM 文本块；innerHTML 注入的节点视图内部换行是排版噪声
+ * （标签间 \n 会被渲染成空行），必须整体复位 normal；导出 HTML 用同名类，口径一致 */
+.typewren-raw-html,
+.typewren-quiz,
+.typewren-math-block,
+.typewren-math-inline,
+.typewren-mermaid-block,
+.typewren-toc,
+.typewren-frontmatter {
+  white-space: normal;
+}
+
+/* 软换行（mdast 文本内 \n，对齐 Typora 式真换行）：
+ * Milkdown 的 remarkLineBreak 把文本 \n 转成 hardbreak{isInline:true} 节点，
+ * 默认 toDOM 是空格 span（"inline line break 视为空格"），渲染端会把
+ * 引用块元信息等多行文本糊成一团——这里用 ::after 的 \A 强制折行。
+ * 仅 span[data-type=hardbreak] 命中软换行（真硬换行是 <br>，本就折行）；
+ * 序列化端 isInline → text('\n') 不经 DOM，保存往返零影响。
+ * 同一条规则随 editor.css 内联进导出页，导出 HTML/PDF 一并生效 */
+.ProseMirror span[data-type='hardbreak'] {
+  white-space: pre;
+}
+
+.ProseMirror span[data-type='hardbreak']::after {
+  content: '\A';
 }
 
 .ProseMirror ::selection {
@@ -18,40 +50,49 @@
 }
 
 /* ---------- 标题 ---------- */
+/* margin 用固定 px 勿用 em：em 按标题自身字号放大（h1 1.4em=50px），是纵向过松的元凶。
+ * 值按 Typora 逐带间距反推（决策 #25）：标题前 16px/后 14px、行高 1.25 */
 .ProseMirror h1,
 .ProseMirror h2,
 .ProseMirror h3,
 .ProseMirror h4,
 .ProseMirror h5,
 .ProseMirror h6 {
-  margin: 1.4em 0 0.6em;
+  margin: 16px 0 14px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.25;
 }
 
 .ProseMirror h1 {
-  font-size: 2em;
+  font-size: 2.25em;
 }
 .ProseMirror h2 {
-  font-size: 1.6em;
+  font-size: 1.75em;
 }
 .ProseMirror h3 {
-  font-size: 1.3em;
+  font-size: 1.5em;
 }
 .ProseMirror h4 {
-  font-size: 1.15em;
+  font-size: 1.25em;
 }
 .ProseMirror h5 {
-  font-size: 1em;
+  font-size: 1.1em;
 }
 .ProseMirror h6 {
-  font-size: 0.95em;
+  font-size: 1em;
   color: var(--text-muted);
+}
+
+/* h1/h2 细下划线（Typora/GitHub 式 1px 浅灰，贴近墨迹） */
+.ProseMirror h1,
+.ProseMirror h2 {
+  padding-bottom: 0.05em;
+  border-bottom: 1px solid var(--rule-color);
 }
 
 .ProseMirror h1:first-child,
 .ProseMirror h2:first-child {
-  margin-top: 0.2em;
+  margin-top: 0;
 }
 
 /* ---------- 段落 / 行内元素 ---------- */
@@ -81,11 +122,11 @@
 }
 
 /* ---------- 行内代码 ---------- */
+/* 无边框浅底（Typora/GitHub 式）——border 会让行内码呈"小盒子"感 */
 .ProseMirror code {
   font-family: 'Cascadia Code', Consolas, 'JetBrains Mono', Menlo, monospace;
   font-size: 0.875em;
   background: var(--code-bg);
-  border: 1px solid var(--code-border);
   border-radius: 4px;
   padding: 0.12em 0.35em;
 }
@@ -100,6 +141,8 @@
   overflow-x: auto;
   position: relative;
   line-height: 1.55;
+  /* 显式保持 pre：不随根 pre-line 走，代码内换行/空格必须原样 */
+  white-space: pre;
 }
 
 .ProseMirror pre code {
@@ -248,13 +291,14 @@
 }
 
 /* ---------- 引用块 ---------- */
+/* Typora 式：白底 + 4px 浅灰竖条 + 灰字（无填充/无圆角，像素采样定论）；
+ * margin 18px 上下（与标题/hr 边距坍缩后贴合 Typora 间距带，见决策 #25） */
 .ProseMirror blockquote {
-  margin: 1em 0;
-  padding: 0.15em 1em;
+  margin: 18px 0;
+  padding: 0 1em;
   border-left: 4px solid var(--quote-bar);
   color: var(--text-muted);
-  background: var(--bg-soft);
-  border-radius: 0 6px 6px 0;
+  background: transparent;
 }
 
 .ProseMirror blockquote > *:first-child {
@@ -332,8 +376,8 @@
 /* ---------- 水平线 ---------- */
 .ProseMirror hr {
   border: none;
-  border-top: 2px solid var(--border-strong);
-  margin: 1.8em 0;
+  border-top: 2px solid var(--rule-color);
+  margin: 14px 0;
   width: 100%;
 }
 
@@ -351,7 +395,9 @@
 
 .ProseMirror table {
   border-collapse: collapse;
-  margin: 1em 0;
+  /* 6px：table 在 .table-scroll-wrapper（BFC）内，上下 margin 与外侧 p/标题
+     margin 叠加不坍缩——照 Typora 的 20-23px 带距反推的补偿值 */
+  margin: 6px 0;
   width: max-content;
   min-width: 100%;
   table-layout: auto;
@@ -360,13 +406,21 @@
 
 .ProseMirror th,
 .ProseMirror td {
-  border: 1px solid var(--border-strong);
-  padding: 7px 12px;
+  border: 1px solid var(--border);
+  padding: 6px 13px;
   vertical-align: top;
   min-width: 80px;
   position: relative;
   white-space: nowrap;
   cursor: text;
+  /* 单元格行距收紧（正文 1.75 在表格里过松，Typora 表格更密） */
+  line-height: 1.55;
+}
+
+/* 单元格内段落不吃段间距——0.65em 上下外边距曾把行高 63px 的行撑到 92px */
+.ProseMirror th > p,
+.ProseMirror td > p {
+  margin: 0;
 }
 
 /* 换行态只覆盖宽度/换行声明，边框/内距/对齐沿用上面默认态
@@ -390,7 +444,7 @@
 
 .ProseMirror th {
   background: var(--table-head-bg);
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
 }
 
