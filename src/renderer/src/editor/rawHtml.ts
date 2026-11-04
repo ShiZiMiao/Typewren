@@ -54,8 +54,11 @@ class RawHtmlView implements NodeView {
 
   update(nextNode: ProseNode): boolean {
     if (nextNode.type !== this.node.type) return false;
+    // 值未变的 update（焦点模式换块等 outerDeco 变化）跳过 sanitizeHtml +
+    // 重建 DOM——DOMParser 全解析是重活（守卫范式同 interactiveQuiz）
+    const changed = nextNode.attrs.value !== this.node.attrs.value;
     this.node = nextNode;
-    this.render(nextNode.attrs.value as string);
+    if (changed) this.render(nextNode.attrs.value as string);
     return true;
   }
 

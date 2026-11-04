@@ -88,8 +88,14 @@ export const imageSrcView = $view(imageSchema.node, () => {
     return {
       dom: img,
       update: (n) => {
+        // src/alt/title 全同（装饰变化触发）不重写 img.src——同 URL 重赋值
+        // 会重启图片加载/闪烁
+        const a = current.attrs as { src?: unknown; alt?: unknown; title?: unknown };
+        const b = n.attrs as { src?: unknown; alt?: unknown; title?: unknown };
         current = n;
-        apply(n);
+        if (a.src !== b.src || a.alt !== b.alt || a.title !== b.title) {
+          apply(n);
+        }
         // 视图侧已同步 DOM，PM 不再按 attrs 重绘（避免 src 被写回相对路径）
         return true;
       },

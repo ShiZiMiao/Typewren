@@ -7,7 +7,7 @@ import type { SearchBar } from '@/ui/searchBar';
 import type { SourceModeController } from '@/ui/sourceMode';
 import type { FileService } from '@/services/fileService';
 import { dirnamePath, type ImageService } from '@/services/imagePasteService';
-import { exportDocument, type ExportDocSource } from '@/editor/exportDocument';
+import type { ExportDocSource } from '@/editor/exportDocument';
 import {
   insertHr,
   insertMathBlock,
@@ -82,6 +82,15 @@ export function registerCommandRouter(deps: CommandRouterDeps): void {
     };
   };
 
+  /** 导出链按需动态加载：hljs common / docx 库 / 内联 CSS 等重依赖不进首包
+   * （mermaid 懒加载同款手法，见 mermaid.ts loadMermaid） */
+  const runExport = (label: string, kind: 'pdf' | 'html' | 'docx' | 'png'): void => {
+    guard(
+      label,
+      import('@/editor/exportDocument').then((m) => m.exportDocument(editor, exportSource(), kind))
+    );
+  };
+
   window.typewren.onCommand((name, payload) => {
     switch (name) {
       /* 文件 */
@@ -124,16 +133,16 @@ export function registerCommandRouter(deps: CommandRouterDeps): void {
         deps.settingsDialog.open();
         break;
       case 'export:pdf':
-        guard('导出 PDF', exportDocument(editor, exportSource(), 'pdf'));
+        runExport('导出 PDF', 'pdf');
         break;
       case 'export:html':
-        guard('导出 HTML', exportDocument(editor, exportSource(), 'html'));
+        runExport('导出 HTML', 'html');
         break;
       case 'export:docx':
-        guard('导出 Word', exportDocument(editor, exportSource(), 'docx'));
+        runExport('导出 Word', 'docx');
         break;
       case 'export:png':
-        guard('导出 PNG', exportDocument(editor, exportSource(), 'png'));
+        runExport('导出 PNG', 'png');
         break;
       case 'open-file-path':
         if (isFileContentPayload(payload)) {

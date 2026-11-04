@@ -33,6 +33,15 @@ export class SourceModeController {
   private active = false;
   private highlightTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * 单事件处理内的读取复用：input 链一次要读 3-4 遍 textContent（O(全文)）
+   * + 2 遍 Range.toString（O(光标前缀)），大文档逐键累积成可观开销。
+   * withMemo 包住事件处理，处理内 getText/getCursorPos 命中缓存，
+   * 处理外（定时器、其它事件）仍实时读。
+   */
+  private memoText: string | null = null;
+  private memoPos: number | null = null;
+
   /** 渲染→源码切换时记录的渲染侧锚点（切换后定位用） */
   private pendingEditorAnchor: EditorAnchor | null = null;
   /** 源码→渲染切换时记录的源码侧锚点（切换后定位用） */
@@ -51,19 +60,23 @@ export class SourceModeController {
   ) {
     // 源码编辑 → 脏检测 + 状态栏刷新
     this.sourceEl.addEventListener('input', () => {
-      // 尾锚自愈：删除/改写可能让末字符在 '\n'/非 '\n' 间翻转（Blink 打字时
-      // 会自行消费 <br> 尾锚），不重同步会出现"不可见的末尾空行"或锚残留
-      syncTrailingBreak(this.sourceEl);
-      this.fileService.handleDocUpdated();
-      this.scheduleHighlight();
-      this.onStateChange();
-      this.notifyCaretMove();
+      this.withMemo(() => {
+        // 尾锚自愈：删除/改写可能让末字符在 '\n'/非 '\n' 间翻转（Blink 打字时
+        // 会自行消费 <br> 尾锚），不重同步会出现"不可见的末尾空行"或锚残留
+        syncTrailingBreak(this.sourceEl, this.getText());
+        this.fileService.handleDocUpdated();
+        this.scheduleHighlight();
+        this.onStateChange();
+        this.notifyCaretMove();
+      });
     });
     // 光标移动 → 行列刷新 + 大纲联动
     for (const event of ['keyup', 'click', 'select'] as const) {
       this.sourceEl.addEventListener(event, () => {
-        this.onStateChange();
-        this.notifyCaretMove();
+        this.withMemo(() => {
+          this.onStateChange();
+          this.notifyCaretMove();
+        });
       });
     }
     // Tab 键插入制表符而非移动焦点（与渲染模式 tabKey 插件行为一致）；
@@ -72,9 +85,11 @@ export class SourceModeController {
       if (event.key === 'Tab') {
         event.preventDefault();
         insertTextViaInputEvent(this.sourceEl, '\t');
-        this.fileService.handleDocUpdated();
-        this.onStateChange();
-        this.notifyCaretMove();
+        this.withMemo(() => {
+          this.fileService.handleDocUpdated();
+          this.onStateChange();
+          this.notifyCaretMove();
+        });
       } else if (event.key === 'Enter' && !event.isComposing) {
         // 【实测结论（tests/sourceMode.spec「真实 Enter 换行在 getText/保存里保留」
         // 红绿已验证：红 = 放行默认 insertParagraph 即拆块丢换行），勿回退】
@@ -96,9 +111,11 @@ export class SourceModeController {
         // isComposing 时放行：输入法组合中的 Enter 是"确认上屏"，不能拦。
         event.preventDefault();
         insertTextViaInputEvent(this.sourceEl, '\n');
-        this.fileService.handleDocUpdated();
-        this.onStateChange();
-        this.notifyCaretMove();
+        this.withMemo(() => {
+          this.fileService.handleDocUpdated();
+          this.onStateChange();
+          this.notifyCaretMove();
+        });
       }
     });
 
@@ -116,7 +133,19 @@ export class SourceModeController {
 
   /** 获取纯文本内容 */
   getText(): string {
-    return this.sourceEl.textContent || '';
+    return this.memoText ?? (this.sourceEl.textContent || '');
+  }
+
+  /** 事件处理内复用 textContent/光标读取（finally 必须清缓存——晚到的读走实时值） */
+  private withMemo<T>(fn: () => T): T {
+    this.memoText = this.sourceEl.textContent || '';
+    this.memoPos = null;
+    try {
+      return fn();
+    } finally {
+      this.memoText = null;
+      this.memoPos = null;
+    }
   }
 
   /** 设置纯文本内容 */
@@ -129,14 +158,18 @@ export class SourceModeController {
 
   /** 获取光标位置 */
   private getCursorPos(): number {
+    if (this.memoPos !== null) return this.memoPos;
+    let pos = 0;
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return 0;
-
-    const range = sel.getRangeAt(0);
-    const preRange = document.createRange();
-    preRange.selectNodeContents(this.sourceEl);
-    preRange.setEnd(range.startContainer, range.startOffset);
-    return preRange.toString().length;
+    if (sel && sel.rangeCount > 0) {
+      const range = sel.getRangeAt(0);
+      const preRange = document.createRange();
+      preRange.selectNodeContents(this.sourceEl);
+      preRange.setEnd(range.startContainer, range.startOffset);
+      pos = preRange.toString().length;
+    }
+    if (this.memoText !== null) this.memoPos = pos;
+    return pos;
   }
 
   /** 光标/输入变化回调（文本 + 偏移） */

@@ -53,7 +53,8 @@ export function updateStatusBar(
     }
 
     const words = countWords(text);
-    const chars = text.replace(/\n/g, '').length;
+    // 换行数单独数（不用 replace 全文复制再取长度——大文档白建一份副本）
+    const chars = text.length - (text.match(/\n/g) ?? []).length;
 
     refs.wordCountEl.textContent =
       words === chars ? `字数 ${words}` : `字数 ${words} · 字符 ${chars}`;

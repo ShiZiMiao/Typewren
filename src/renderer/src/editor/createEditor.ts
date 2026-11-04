@@ -11,7 +11,6 @@ import { NodeSelection, Plugin } from '@milkdown/kit/prose/state';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
 import { history } from '@milkdown/kit/plugin/history';
-import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
 import { trailing } from '@milkdown/kit/plugin/trailing';
 import { cursor } from '@milkdown/kit/plugin/cursor';
 import { $prose, $view } from '@milkdown/kit/utils';
@@ -87,9 +86,7 @@ export interface CreateEditorOptions {
   root: HTMLElement;
   /** 初始 Markdown 内容 */
   initialMarkdown: string;
-  /** 文档内容变化（已序列化为 Markdown）——用于脏状态检测 */
-  onMarkdownUpdated: (markdown: string) => void;
-  /** 视图变化 —— 用于状态栏与大纲联动 */
+  /** 视图变化 —— 脏状态检测 / 状态栏与大纲联动（doc 分支 = 文档内容变化） */
   onViewChanged: (change: ViewChangeKind) => void;
   /**
    * 粘贴拦截（可选）：返回 true 表示已处理（如图片落盘），
@@ -112,7 +109,8 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
     return new Plugin({
       view(_view: EditorView) {
         const notify = (current: EditorView['state'], previous: EditorView['state']): void => {
-          if (!previous.doc.eq(current.doc)) {
+          // doc 实例同一性短路：无步事务复用同一 doc 对象（O(1)，勿换回 doc.eq）
+          if (previous.doc !== current.doc) {
             options.onViewChanged({ kind: 'doc' });
           } else if (!previous.selection.eq(current.selection)) {
             options.onViewChanged({ kind: 'selection' });
@@ -233,11 +231,6 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
 
       // Fix strikethrough: single ~ parsed as strikethrough + ~~ escaped as \~\~
       applyStrikethroughFixes(ctx);
-
-      const listenerManager = ctx.get(listenerCtx);
-      listenerManager.markdownUpdated((_ctx, markdown) => {
-        options.onMarkdownUpdated(markdown);
-      });
     })
     .use(commonmark)
     // Raw HTML 块：普通标签净化后真渲染、script/style 按浏览器行为隐藏
@@ -267,7 +260,6 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
     .use(gfm)
     .use(highlight)
     .use(history)
-    .use(listener)
     .use(trailing)
     .use(cursor)
     .use(remarkMathPlugin)

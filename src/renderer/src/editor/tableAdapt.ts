@@ -58,19 +58,27 @@ export function applyTableModes(root: ParentNode): void {
 /** 已安装的适配根（PM 视图根）；未安装时 fallback 全文档 */
 const roots = new Set<HTMLElement>();
 let scheduled = false;
+let lastRun = 0;
+
+/** 两次测量的最小间隔：打字导致的内容高度变化会让 ResizeObserver 近逐键触发，
+ * 全表测量是强制回流重活——静默期后首调立即跑，连发合并到间隔尾沿 */
+const MIN_INTERVAL_MS = 100;
 
 /** 调度一次异步重测（多次调用合并为一趟；setTimeout 而非 rAF——无头下 rAF 可能被节流） */
 export function scheduleTableAdaptation(): void {
   if (scheduled) return;
   scheduled = true;
+  const elapsed = Date.now() - lastRun;
+  const delay = elapsed >= MIN_INTERVAL_MS ? 0 : MIN_INTERVAL_MS - elapsed;
   window.setTimeout(() => {
     scheduled = false;
+    lastRun = Date.now();
     if (roots.size === 0) {
       applyTableModes(document);
       return;
     }
     for (const root of roots) applyTableModes(root);
-  }, 0);
+  }, delay);
 }
 
 /**

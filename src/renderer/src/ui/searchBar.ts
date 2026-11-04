@@ -11,6 +11,9 @@ import type { EditorView } from '@milkdown/kit/prose/view';
 import { insertTextViaInputEvent } from '@/util/inputEvent';
 import { screenPxToLocal } from './zoom';
 
+/** 文档变化后重扫高亮的防抖窗口（陈旧 Range 立即作废不受此延迟影响） */
+const SEARCH_REFRESH_DEBOUNCE_MS = 150;
+
 export interface SearchBar {
   show(): void;
   hide(): void;
@@ -20,8 +23,9 @@ export interface SearchBar {
    * 再把 replace 行显示在隐藏容器里，状态直接错乱。 */
   openWithReplace(): void;
   /** 文档变化后重扫高亮（保持当前序号、不抢滚动）。
-   * 搜索高亮存的是 DOM Range，PM 改写文档后 Range 陈旧——不重扫的话
-   * 「替换/全部替换」拿陈旧 Range 换算 PM 位置会抛 RangeError 或替换错位。 */
+   * 搜索高亮存的是 DOM Range，PM 改写文档后 Range 陈旧——陈旧 Range 立即
+   * 作废（防「替换/全部替换」拿失效 Range 抛 RangeError/替换错位），实际
+   * 重扫 150ms 防抖合并（编辑期间每键全量重扫太贵）。 */
   refresh(): void;
 }
 
@@ -41,6 +45,7 @@ class SearchBarController implements SearchBar {
   private lastKeyword = '';
   private replaceVisible = false;
   private currentRanges: Range[] = [];
+  private refreshTimer: number | undefined;
 
   constructor(
     private readonly parent: HTMLElement,
@@ -166,6 +171,9 @@ class SearchBarController implements SearchBar {
 
   /** 高亮重扫选项：keepIndex 保持当前序号（夹到新总数）；scroll 控制是否滚到当前匹配 */
   private doHighlight(keyword: string, opts: { keepIndex?: boolean; scroll?: boolean } = {}): void {
+    // 显式重扫取代任何挂起的防抖重扫（替换/查询变化等主动路径优先）
+    window.clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
     const previousIndex = this.matchIndex;
     this.clearHighlights();
     this.totalMatches = 0;
@@ -245,8 +253,18 @@ class SearchBarController implements SearchBar {
     // 隐藏 / 无关键词时无需重扫（编辑期间每笔输入都会走到这里）
     if (this.container.style.display === 'none') return;
     if (!this.lastKeyword) return;
-    // 保持序号、不抢滚动：用户正在文档里打字，视口不能被搜索栏拽走
-    this.doHighlight(this.lastKeyword, { keepIndex: true, scroll: false });
+    // 陈旧 Range 立即作废：替换/导航在重扫前一律早退（宁可无操作也不抛
+    // RangeError/替换错位）；matchIndex 保留供重扫后恢复序号
+    this.clearHighlights();
+    this.currentRanges = [];
+    this.totalMatches = 0;
+    window.clearTimeout(this.refreshTimer);
+    this.refreshTimer = window.setTimeout(() => {
+      this.refreshTimer = undefined;
+      if (this.container.style.display === 'none') return;
+      // 保持序号、不抢滚动：用户正在文档里打字，视口不能被搜索栏拽走
+      this.doHighlight(this.lastKeyword, { keepIndex: true, scroll: false });
+    }, SEARCH_REFRESH_DEBOUNCE_MS);
   }
 
   private scrollToCurrent(): void {
@@ -335,7 +353,10 @@ class SearchBarController implements SearchBar {
       this.replaceAllInRenderMode(replaceText);
     }
 
-    // 清除高亮并提示（提示复用计数区，避免浏览器 alert）
+    // 清除高亮并提示（提示复用计数区，避免浏览器 alert）；
+    // 取消挂起的防抖重扫——替换事务触发的 refresh 若晚到会把提示刷成 0/0
+    window.clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
     this.clearHighlights();
     this.currentRanges = [];
     this.totalMatches = 0;
@@ -468,6 +489,8 @@ class SearchBarController implements SearchBar {
     this.container.style.display = 'none';
     this.replaceRow.style.display = 'none';
     this.replaceVisible = false;
+    window.clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
     this.clearHighlights();
     this.currentRanges = [];
     this.totalMatches = 0;

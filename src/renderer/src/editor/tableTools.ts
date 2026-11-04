@@ -64,6 +64,7 @@ const TOOLBAR_SIDE_GAP_PX = 12;
 
 let toolbarEl: HTMLElement | null = null;
 let activeView: EditorView | null = null;
+let positionTimer: number | undefined;
 
 function findTablePos(view: EditorView): number | null {
   const $from = view.state.selection.$from;
@@ -139,15 +140,32 @@ function positionToolbar(view: EditorView, tablePos: number): void {
 }
 
 function sync(view: EditorView): void {
-  const tablePos = view.dom.offsetParent === null ? null : findTablePos(view);
-
-  if (tablePos === null || !view.dom.isConnected) {
+  // 先做纯 selection 判定（$from 深度遍历，零布局读）：光标不在表内直接收起——
+  // 普通打字的热路径不再触碰 offsetParent/rect（曾逐键强制回流）
+  const tablePos = findTablePos(view);
+  // checkVisibility 替代 offsetParent===null（后者是强制布局读）：
+  // 同为"编辑器隐藏（源码模式 display:none）则不显示工具条"的语义
+  if (tablePos === null || !view.dom.isConnected || !view.dom.checkVisibility()) {
     hide();
     return;
   }
 
   ensureToolbar().classList.add('visible');
   positionToolbar(view, tablePos);
+}
+
+/**
+ * 异步合并调度：布局测量（nodeDOM + getBoundingClientRect + 写 style）不进
+ * 事务/输入处理器的同步路径，30ms 尾沿把连续击键/滚动折叠成每 30ms 至多一次。
+ * setTimeout 而非 rAF——无头（--test）窗口 rAF 会被节流（见 AGENTS 坑家族）。
+ */
+function scheduleSync(): void {
+  if (positionTimer !== undefined) return;
+  positionTimer = window.setTimeout(() => {
+    positionTimer = undefined;
+    const view = activeView;
+    if (view && !view.isDestroyed) sync(view);
+  }, 30);
 }
 
 function hide(): void {
@@ -161,9 +179,7 @@ export const tableTools = $prose(() => {
 
       const onReposition = (): void => {
         if (activeView && !activeView.isDestroyed && toolbarEl?.classList.contains('visible')) {
-          const pos = findTablePos(activeView);
-          if (pos !== null) positionToolbar(activeView, pos);
-          else hide();
+          scheduleSync();
         }
       };
 
@@ -175,11 +191,13 @@ export const tableTools = $prose(() => {
       return {
         update(view: EditorView): void {
           activeView = view;
-          sync(view);
+          scheduleSync();
         },
         destroy(): void {
           window.removeEventListener('resize', onReposition);
           window.removeEventListener('scroll', onReposition, true);
+          window.clearTimeout(positionTimer);
+          positionTimer = undefined;
           // 工具条建于 document.body（不随编辑器 DOM 一起消失），destroy 必须
           // remove——hide() 只是收起，元素与按钮监听会残留到窗口关闭
           toolbarEl?.remove();

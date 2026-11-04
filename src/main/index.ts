@@ -63,7 +63,7 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     registerIpcHandlers({ openFileInNewWindow });
     registerThemeIpc();
     registerExportHandlers();
@@ -91,7 +91,7 @@ if (!gotSingleInstanceLock) {
     const cliFile = extractOpenableDocPath(process.argv);
     const plan = cliFile
       ? planStartupWindows(cliFile, [], [])
-      : planStartupWindows(null, consumeDrafts(), takeSession());
+      : planStartupWindows(null, await consumeDrafts(), takeSession());
     const firstWin = createMainWindow();
     const [head, ...rest] = plan;
     if (head) {

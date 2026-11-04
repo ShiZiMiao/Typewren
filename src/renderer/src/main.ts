@@ -411,13 +411,15 @@ async function bootstrap(): Promise<void> {
   const instance = await createEditor({
     root: layout.editorHost,
     initialMarkdown: resolveInitialMarkdown(),
-    onMarkdownUpdated: () => fileService.handleDocUpdated(),
     onViewChanged: (change) => {
       refreshStatusBar();
       refreshOutline();
-      // 搜索高亮存的 DOM Range 随文档变化陈旧（替换会抛 RangeError/错位），
-      // 文档变化即重扫（保持序号、不抢滚动，详见 searchBar.refresh）
-      if (change.kind === 'doc') searchBarRef?.refresh();
+      if (change.kind === 'doc') {
+        fileService.handleDocUpdated();
+        // 搜索高亮存的 DOM Range 随文档变化陈旧（替换会抛 RangeError/错位），
+        // 文档变化即重扫（保持序号、不抢滚动，详见 searchBar.refresh）
+        searchBarRef?.refresh();
+      }
     },
     // 图片落盘服务恒在（构造于 createEditor 后一拍，回调只在用户粘贴时触发）
     onPaste: (event) => handleImagePaste(imageService, event)
@@ -467,7 +469,20 @@ async function bootstrap(): Promise<void> {
     sourceEl: () => layout.sourceTextarea
   });
   // 源码模式：光标移动 → 大纲 active 高亮联动
-  sourceMode.onCaretMove = (text, pos) => outline.updateActiveFromSource(text, pos);
+  // 源码光标联动大纲高亮：updateActiveFromSource 是 O(行数) 全文拆行 + 逐标题
+  // 匹配，逐键/逐点击直跑太贵——100ms 尾沿节流（高亮非实时信息，可容忍微延迟）
+  let caretMoveTimer: number | undefined;
+  let pendingCaret: { text: string; pos: number } | null = null;
+  sourceMode.onCaretMove = (text, pos) => {
+    pendingCaret = { text, pos };
+    if (caretMoveTimer !== undefined) return;
+    caretMoveTimer = window.setTimeout(() => {
+      caretMoveTimer = undefined;
+      const p = pendingCaret;
+      pendingCaret = null;
+      if (p) outline.updateActiveFromSource(p.text, p.pos);
+    }, 100);
+  };
   const imageService = new ImageService(window.typewren, instance.editor, fileService);
 
   /* ---------- 搜索栏 ---------- */

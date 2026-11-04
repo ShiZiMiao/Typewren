@@ -212,8 +212,10 @@ class MathBlockView implements NodeView {
 
   update(nextNode: ProseNode): boolean {
     if (nextNode.type !== this.node.type) return false;
+    // 值未变的 update（装饰变化）不重跑 KaTeX 渲染
+    const changed = nextNode.attrs.value !== this.node.attrs.value;
     this.node = nextNode;
-    if (!this.dom.classList.contains('math-editing')) {
+    if (changed && !this.dom.classList.contains('math-editing')) {
       this.render(nextNode.attrs.value as string);
     }
     return true;
@@ -309,8 +311,10 @@ class MathInlineView implements NodeView {
 
   update(nextNode: ProseNode): boolean {
     if (nextNode.type !== this.node.type) return false;
+    // 值未变的 update（装饰变化）不重跑 KaTeX 渲染
+    const changed = nextNode.attrs.value !== this.node.attrs.value;
     this.node = nextNode;
-    if (this.editorEl.style.display === '') {
+    if (changed && this.editorEl.style.display === '') {
       this.render(nextNode.attrs.value as string);
     }
     return true;

@@ -68,6 +68,9 @@ export class FileService {
   /** 标题同步节流计时器（输入高频时避免每键 3 次 IPC + DOM 写） */
   private titleTimer: number | undefined;
 
+  /** 上次发送给主进程的脏标记（翻转才发；主进程缺省视为干净） */
+  private lastSentDirty = false;
+
   /**
    * 源码模式下由 SourceModeController 注入：
    * 使 currentMarkdown 反映 textarea 的实时内容，保证脏检测与保存正确。
@@ -243,10 +246,15 @@ export class FileService {
 
   /* ---------- 内部工具 ---------- */
 
-  /** 标题同步：脏标记即时发送（关闭保护读的是它，挂节流会留"编辑后 80ms 内
-   * 关窗绕过保护"的窗口），仅标题/路径/回调走 80ms 节流 */
+  /** 标题同步：脏标记翻转即时发送（关闭保护读的是它，挂节流会留"编辑后 80ms 内
+   * 关窗绕过保护"的窗口；连续编辑的重复脏值不重发——主进程存的就是最后一次值），
+   * 仅标题/路径/回调走 80ms 节流 */
   private refreshTitle(): void {
-    this.api.setDirty(this.isDirty);
+    const dirty = this.isDirty;
+    if (dirty !== this.lastSentDirty) {
+      this.lastSentDirty = dirty;
+      this.api.setDirty(dirty);
+    }
     window.clearTimeout(this.titleTimer);
     this.titleTimer = window.setTimeout(() => {
       this.titleTimer = undefined;
@@ -291,7 +299,7 @@ export class FileService {
     this.suppressDirty = true;
     try {
       setMarkdown(this.editor, content);
-      // replaceAll 是异步事务，等待一帧让 markdownUpdated 触发完毕
+      // replaceAll 是异步事务，等一帧让视图更新/NodeView 构建落定再建基线
       // （setTimeout 而非 rAF：无头/后台窗口 rAF 可能被节流）
       await new Promise((resolve) => window.setTimeout(resolve, 0));
     } finally {

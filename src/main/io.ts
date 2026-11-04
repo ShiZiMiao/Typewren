@@ -29,6 +29,17 @@ import { planLinkOpen } from './openLink';
  * 白名单（扩展名），目录列举限文档目录子树，写入只允许可打开文档扩展名。
  * ============================================================ */
 
+/** 错误提示一律走异步 showMessageBox：showErrorBox 是同步模态框，弹出期间
+ * 冻结主进程事件循环（全部窗口的 IPC 一起卡死）——决策 #22 同步框坑家族 */
+function showErrorDialog(title: string, content: string): void {
+  void dialog.showMessageBox({
+    type: 'error',
+    title,
+    message: content,
+    buttons: ['知道了']
+  });
+}
+
 /**
  * 每个窗口"待打开"的文件（新建窗口时登记，渲染进程就绪后来取）。
  * 不用 did-finish-load 后推送 cmd——渲染层要等 createEditor 完成才订阅 cmd，
@@ -101,7 +112,7 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
       const content = await fsp.readFile(filePath, 'utf-8');
       return { path: filePath, content };
     } catch (error) {
-      dialog.showErrorBox('无法读取文件', String(error));
+      showErrorDialog('无法读取文件', String(error));
       return null;
     }
   });
@@ -129,7 +140,7 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
         await fsp.writeFile(result.filePath, payload.content, 'utf-8');
         return { path: result.filePath };
       } catch (error) {
-        dialog.showErrorBox('无法写入文件', String(error));
+        showErrorDialog('无法写入文件', String(error));
         return null;
       }
     }
@@ -153,7 +164,7 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
     } catch (error) {
       // 写盘失败 = 保存流程中止（关闭保护的"保存"分支到此为止）
       noteCloseFlowAborted(win);
-      dialog.showErrorBox('无法保存文件', String(error));
+      showErrorDialog('无法保存文件', String(error));
       return false;
     }
   });
@@ -223,7 +234,7 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
       if (record.recent && absolutePath) recordRecentFile(absolutePath);
       return { path: absolutePath, content };
     } catch (error) {
-      dialog.showErrorBox('无法打开文件', String(error));
+      showErrorDialog('无法打开文件', String(error));
       return null;
     }
   });
@@ -333,7 +344,7 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
         return { path: absolutePath, content };
       } catch (error) {
         // 与 dialog:open-file 保持一致：弹框提示并返回 null，不向渲染端抛出
-        dialog.showErrorBox('无法读取文件', String(error));
+        showErrorDialog('无法读取文件', String(error));
         return null;
       }
     }

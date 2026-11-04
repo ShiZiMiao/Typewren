@@ -1,5 +1,5 @@
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import { NodeSelection, Plugin } from '@milkdown/kit/prose/state';
+import { NodeSelection, Plugin, type EditorState } from '@milkdown/kit/prose/state';
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view';
 import { $nodeSchema, $prose, $remark, $view } from '@milkdown/kit/utils';
 
@@ -105,14 +105,20 @@ export function setMermaidThemeSource(source: () => string): void {
 }
 
 /** 渲染 mermaid 源码为 SVG 字符串；theme 缺省取主题提供器（亮/暗跟随应用） */
+let initializedTheme: string | null = null;
 export async function renderMermaidSvg(code: string, theme?: string): Promise<string> {
   const mermaid = await loadMermaid();
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: 'strict',
-    theme: (theme ?? themeSource()) === 'dark' ? 'dark' : 'default',
-    fontFamily: 'inherit'
-  });
+  const resolvedTheme = (theme ?? themeSource()) === 'dark' ? 'dark' : 'default';
+  // initialize 是全局配置：仅主题变化时重跑，逐图渲染不再重复 initialize
+  if (initializedTheme !== resolvedTheme) {
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: resolvedTheme,
+      fontFamily: 'inherit'
+    });
+    initializedTheme = resolvedTheme;
+  }
   renderSeq += 1;
   const { svg } = await mermaid.render(`mermaid-${renderSeq}`, code);
   return svg;
@@ -229,9 +235,11 @@ class MermaidBlockView implements NodeView {
 
   update(nextNode: ProseNode): boolean {
     if (nextNode.type !== this.node.type) return false;
+    // 值未变的 update（装饰变化）不重跑 mermaid.render（异步重活且会闪 SVG）
+    const changed = nextNode.attrs.value !== this.node.attrs.value;
     this.node = nextNode;
     this.dom.setAttribute('data-mermaid-value', nextNode.attrs.value as string);
-    if (!this.dom.classList.contains('math-editing')) {
+    if (changed && !this.dom.classList.contains('math-editing')) {
       void this.render(nextNode.attrs.value as string);
     }
     return true;
@@ -286,7 +294,14 @@ export const mermaidInputConvert = $prose(() => {
         tr.setSelection(NodeSelection.create(tr.doc, found.from));
         view.dispatch(tr);
       };
-      return { update: convert };
+      return {
+        update(view: EditorView, prevState: EditorState): void {
+          // doc 实例同一性短路（O(1)）：无步事务复用同一 doc 对象，
+          // 纯光标/选区移动不再触发全树扫描
+          if (view.state.doc === prevState.doc) return;
+          convert();
+        }
+      };
     }
   });
 });

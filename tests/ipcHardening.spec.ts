@@ -79,18 +79,21 @@ test('file:write 防御：非绝对路径 / 非法扩展名 / 畸形载荷一律
   expect(await call<boolean>(app.window, 'writeFile', { path: join(dir, 'a.md') })).toBe(false);
 });
 
-test('file:write 写盘失败：showErrorBox 收场并返回 false（关闭保护中止回报）', async () => {
+test('file:write 写盘失败：异步错误框收场并返回 false（关闭保护中止回报）', async () => {
   // 以目录冒充 .md 文件：writeFile 抛 EISDIR 走 catch
   const trapped = join(dir, 'trapped.md');
   mkdirSync(trapped, { recursive: true });
   await app.app.evaluate(({ dialog }) => {
     const g = globalThis as unknown as { __errBoxes: string[] };
     g.__errBoxes = [];
-    (dialog as unknown as { showErrorBox: (t: string, c: string) => void }).showErrorBox = (
-      t,
-      c
-    ) => {
-      g.__errBoxes.push(`${t}|${c}`);
+    // 错误提示是异步 showMessageBox（showErrorBox 同步阻塞主进程，决策 #22）
+    (
+      dialog as unknown as {
+        showMessageBox: (o: { title?: string; message?: string }) => Promise<{ response: number }>;
+      }
+    ).showMessageBox = (o) => {
+      g.__errBoxes.push(`${o.title}|${o.message}`);
+      return Promise.resolve({ response: 0 });
     };
   });
   expect(await call<boolean>(app.window, 'writeFile', { path: trapped, content: 'x' })).toBe(false);
@@ -159,16 +162,18 @@ test('dialog:confirm 畸形载荷返回 null', async () => {
   ).toBeNull();
 });
 
-test('dialog:open-file 读盘失败：showErrorBox 收场返回 null', async () => {
+test('dialog:open-file 读盘失败：异步错误框收场返回 null', async () => {
   await installDialogStubs(app, { open: join(dir, 'ghost-open.md') });
   await app.app.evaluate(({ dialog }) => {
     const g = globalThis as unknown as { __errBoxes: string[] };
     g.__errBoxes = [];
-    (dialog as unknown as { showErrorBox: (t: string, c: string) => void }).showErrorBox = (
-      t,
-      c
-    ) => {
-      g.__errBoxes.push(`${t}|${c}`);
+    (
+      dialog as unknown as {
+        showMessageBox: (o: { title?: string; message?: string }) => Promise<{ response: number }>;
+      }
+    ).showMessageBox = (o) => {
+      g.__errBoxes.push(`${o.title}|${o.message}`);
+      return Promise.resolve({ response: 0 });
     };
   });
   expect(await call<unknown>(app.window, 'openFileDialog')).toBeNull();
@@ -178,7 +183,7 @@ test('dialog:open-file 读盘失败：showErrorBox 收场返回 null', async () 
   expect(boxes.some((b) => b.includes('无法读取文件'))).toBe(true);
 });
 
-test('dialog:save-as 写盘失败：showErrorBox 收场返回 null', async () => {
+test('dialog:save-as 写盘失败：异步错误框收场返回 null', async () => {
   // 以目录冒充另存目标：writeFile 抛错走 catch
   const trappedAs = join(dir, 'trapped-as.md');
   mkdirSync(trappedAs, { recursive: true });
@@ -186,11 +191,13 @@ test('dialog:save-as 写盘失败：showErrorBox 收场返回 null', async () =>
   await app.app.evaluate(({ dialog }) => {
     const g = globalThis as unknown as { __errBoxes: string[] };
     g.__errBoxes = [];
-    (dialog as unknown as { showErrorBox: (t: string, c: string) => void }).showErrorBox = (
-      t,
-      c
-    ) => {
-      g.__errBoxes.push(`${t}|${c}`);
+    (
+      dialog as unknown as {
+        showMessageBox: (o: { title?: string; message?: string }) => Promise<{ response: number }>;
+      }
+    ).showMessageBox = (o) => {
+      g.__errBoxes.push(`${o.title}|${o.message}`);
+      return Promise.resolve({ response: 0 });
     };
   });
   const res = await call<{ path?: string } | null>(app.window, 'saveFileDialog', {

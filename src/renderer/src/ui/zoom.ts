@@ -21,12 +21,26 @@ import {
 
 let zoomPercent = ZOOM_PERCENT_DEFAULT;
 
+/** elementZoom 计算值缓存：getComputedStyle('zoom') 是强制样式解析，滚动定位
+ * 热路径（positionSync/outlinePanel/searchBar/writingModes）每次调用都读太贵。
+ * zoom 只经 applyZoomAction 改变（唯一收口），改后 invalidateZoomCache()——
+ * 勿在别处直接改 --content-zoom（缓存会失真）。 */
+const zoomCache = new Map<Element, number>();
+
+export function invalidateZoomCache(): void {
+  zoomCache.clear();
+}
+
 /** 元素实际生效的 CSS zoom（未设置/异常回退 1）。
  * 取计算值而非根上 --content-zoom：谁真正带 zoom 谁就是"屏幕像素 ↔ 局部单位"
  * 的换算边界（#editor-container / #source-textarea），与 CSS 落点同源不漂。 */
 export function elementZoom(el: Element): number {
+  const cached = zoomCache.get(el);
+  if (cached !== undefined) return cached;
   const raw = Number.parseFloat(window.getComputedStyle(el).getPropertyValue('zoom'));
-  return Number.isFinite(raw) && raw > 0 ? raw : 1;
+  const value = Number.isFinite(raw) && raw > 0 ? raw : 1;
+  zoomCache.set(el, value);
+  return value;
 }
 
 /**
@@ -47,6 +61,7 @@ export function applyZoomAction(action: ZoomAction): void {
   const delta = action === 'in' ? ZOOM_PERCENT_STEP : action === 'out' ? -ZOOM_PERCENT_STEP : 0;
   zoomPercent = clampZoomPercent(base + delta);
   document.documentElement.style.setProperty('--content-zoom', String(zoomPercent / 100));
+  invalidateZoomCache();
 }
 
 /** 滚轮一步的累计阈值（像素）：普通滚轮一格约 100 直接步进，高分辨率触控板/捏合手势的

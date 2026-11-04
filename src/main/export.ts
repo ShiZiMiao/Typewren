@@ -555,7 +555,13 @@ export function registerExportHandlers(): void {
           docx: 'Word 文档',
           png: 'PNG 图片'
         };
-        dialog.showErrorBox('导出失败', `${labelMap[payload.kind]} 导出失败：\n${String(error)}`);
+        // 异步框（showErrorBox 同步阻塞主进程全部窗口，决策 #22 坑家族）
+        void dialog.showMessageBox({
+          type: 'error',
+          title: '导出失败',
+          message: `${labelMap[payload.kind]} 导出失败：\n${String(error)}`,
+          buttons: ['知道了']
+        });
         return { ok: false, error: String(error) };
       }
     }

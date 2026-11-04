@@ -83,8 +83,10 @@ class FrontmatterView implements NodeView {
 
   update(nextNode: ProseNode): boolean {
     if (nextNode.type !== this.node.type) return false;
+    // 值未变的 update（装饰变化）不重铺 DOM 行
+    const changed = nextNode.attrs.value !== this.node.attrs.value;
     this.node = nextNode;
-    this.render(nextNode.attrs.value as string);
+    if (changed) this.render(nextNode.attrs.value as string);
     return true;
   }
 

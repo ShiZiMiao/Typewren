@@ -43,6 +43,8 @@ const focusDecoKey = new PluginKey<DecorationSet>('typewrenFocusDeco');
 export class WritingModes {
   private focusOn = localStore.get(FOCUS_KEY) === '1';
   private typewriterOn = localStore.get(TYPEWRITER_KEY) === '1';
+  /** 打字机居中的尾沿合并定时器（scrollToCenter 高频触发收敛） */
+  private centerTimer: number | null = null;
 
   constructor(private readonly editor: Editor) {
     // 应用持久化状态（首帧）
@@ -84,8 +86,19 @@ export class WritingModes {
     return this.typewriterOn;
   }
 
-  /** 打字机滚动：把光标行滚到编辑区垂直中部 */
+  /** 打字机滚动：把光标行滚到编辑区垂直中部。
+   * 高频触发源（每次选区变化=逐键 + scroll 监听）合并为 60ms 尾沿一次——
+   * coordsAtPos + getBoundingClientRect 是布局读，逐键同步跑太贵 */
   scrollToCenter(view: EditorView): void {
+    if (!this.typewriterOn) return;
+    if (this.centerTimer !== null) clearTimeout(this.centerTimer);
+    this.centerTimer = window.setTimeout(() => {
+      this.centerTimer = null;
+      this.scrollNow(view);
+    }, 60);
+  }
+
+  private scrollNow(view: EditorView): void {
     if (!this.typewriterOn) return;
     const container = this.containerOf(view);
     if (!container) return;
@@ -93,7 +106,7 @@ export class WritingModes {
     const rect = container.getBoundingClientRect();
     // coords/rect 差值是屏幕像素（zoom 子树内 ×zoom），scrollTop 是局部单位——
     // ÷zoom 换算再相加（zoom≠100% 时旧公式落点偏移 zoom 倍）；
-    // 容器高度用 clientHeight（局部单位），光标目标 = 内容中部
+    // 容器高度用 clientHeight（恒为局部单位），光标目标 = 内容中部
     const target =
       container.scrollTop +
       screenPxToLocal(container, coords.top - rect.top) -

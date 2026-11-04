@@ -65,10 +65,11 @@ function setCaretTextOffset(target: HTMLElement, offset: number): void {
  * 消费或暴露该锚（实测打字落位后 <br> 自动消失），本函数按"末字符是不是 '\n'"
  * 幂等补/删，供插入链路与 input 自愈共用。
  */
-export function syncTrailingBreak(target: HTMLElement): void {
+/** text 参数：调用方已读过 textContent 时传入复用（O(全文) 读免重复） */
+export function syncTrailingBreak(target: HTMLElement, text?: string): void {
   const last = target.lastElementChild;
   const hasAnchor = last !== null && last.tagName === 'BR';
-  if ((target.textContent ?? '').endsWith('\n')) {
+  if ((text ?? target.textContent ?? '').endsWith('\n')) {
     if (!hasAnchor) target.appendChild(document.createElement('br'));
   } else if (hasAnchor) {
     last.remove();

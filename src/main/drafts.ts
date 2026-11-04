@@ -1,6 +1,5 @@
 import { app, ipcMain } from 'electron';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
 
@@ -100,37 +99,41 @@ export function adoptDraft(senderId: number, path: string, content: string): voi
  * --test 下返回空：测试实例从不落草稿，也绝不消费开发机的真实草稿。
  * 只在确认要按草稿规划窗口时才调用——它是破坏性读取（读后即删），
  * 调用方把结果丢弃 = 永久吞掉全部崩溃草稿（index.ts 启动规划有回归）。
+ * 异步并行读（单草稿上限 10MB，多窗口多份）：同步 readFileSync 曾阻塞
+ * 启动关键路径上的主进程事件循环（建窗之前），推迟首窗出现。
  */
-export function consumeDrafts(): DraftRecord[] {
+export async function consumeDrafts(): Promise<DraftRecord[]> {
   if (isTestMode()) return [];
   let names: string[];
   try {
-    names = existsSync(draftDir()) ? readdirSync(draftDir()) : [];
+    names = await fsp.readdir(draftDir());
   } catch {
     return [];
   }
-  const drafts: DraftRecord[] = [];
-  for (const name of names) {
-    const filePath = join(draftDir(), name);
-    try {
-      const raw = readFileSync(filePath, 'utf-8');
-      const record = JSON.parse(raw) as DraftRecord;
-      if (
-        typeof record.path === 'string' &&
-        typeof record.content === 'string' &&
-        typeof record.savedAt === 'number'
-      ) {
-        drafts.push(record);
+  const results = await Promise.all(
+    names.map(async (name): Promise<DraftRecord | null> => {
+      const filePath = join(draftDir(), name);
+      let record: DraftRecord | null = null;
+      try {
+        const raw = await fsp.readFile(filePath, 'utf-8');
+        const parsed = JSON.parse(raw) as DraftRecord;
+        if (
+          typeof parsed.path === 'string' &&
+          typeof parsed.content === 'string' &&
+          typeof parsed.savedAt === 'number'
+        ) {
+          record = parsed;
+        }
+      } catch {
+        // 损坏的草稿直接丢弃
       }
-    } catch {
-      // 损坏的草稿直接丢弃
-    }
-    try {
-      unlinkSync(filePath);
-    } catch {
-      // ignore
-    }
-  }
-  drafts.sort((a, b) => a.savedAt - b.savedAt);
-  return drafts;
+      try {
+        await fsp.unlink(filePath);
+      } catch {
+        // ignore
+      }
+      return record;
+    })
+  );
+  return results.filter((d): d is DraftRecord => d !== null).sort((a, b) => a.savedAt - b.savedAt);
 }
