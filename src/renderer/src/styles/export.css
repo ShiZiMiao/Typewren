@@ -37,19 +37,24 @@ body {
     padding: 0;
   }
 
-  /* 表格在打印时取消横向滚动，允许单元格换行以适配页宽 */
+  /* 表格在打印时取消横向滚动，允许单元格换行以适配页宽。
+     选择器特异性须 ≥(0,2,1) 压过 editor.css 的
+     .table-scroll-wrapper.table-wrap-mode（导出内联脚本可能已加类），
+     且 export.css 级联晚于 editor.css——打印一律换行，与屏幕态三态无关 */
   .export-root .table-scroll-wrapper {
     overflow: visible;
   }
 
-  .ProseMirror table {
+  .export-root .table-scroll-wrapper table {
     width: 100%;
     min-width: 0;
   }
 
-  .ProseMirror th,
-  .ProseMirror td {
+  .export-root .table-scroll-wrapper th,
+  .export-root .table-scroll-wrapper td {
     white-space: normal;
+    overflow-wrap: break-word;
+    min-width: 0;
   }
 
   /* 代码块 / 表格 / 引用块避免跨页截断，标题后紧跟内容 */

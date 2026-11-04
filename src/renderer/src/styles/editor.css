@@ -339,7 +339,9 @@
 
 /* ---------- 表格 ---------- */
 /* nodeView 包裹层 .table-scroll-wrapper 承载横向滚动；
-   内层 table 保持 display:table（原生表格布局，列宽自适应）。 */
+   内层 table 保持 display:table（原生表格布局，列宽自适应）。
+   宽度自适应三态（editor/tableAdapt.ts）：未超宽/超阈值倍走默认态
+   （nowrap + max-content），轻微超宽（低于阈值）加 .table-wrap-mode 换行铺满。 */
 .table-scroll-wrapper {
   overflow-x: auto;
   width: 100%;
@@ -365,6 +367,25 @@
   position: relative;
   white-space: nowrap;
   cursor: text;
+}
+
+/* 换行态只覆盖宽度/换行声明，边框/内距/对齐沿用上面默认态
+   （两态复制整套 th/td 规则曾漏边框，勿回退）。
+   overflow-wrap 用 break-word 勿用 anywhere：anywhere 把单元格 min-content
+   压成 1 字符宽，两位数序号列被挤成个位宽后 "10" 拆成两行（用户实测"很丑"）；
+   break-word 不影响 min-content——序号/单词按整 token 保底单行、CJK 逐字换行、
+   长 URL 在 /- 处自然断。min-width 保持 0：表格自动布局本就把列锁在
+   内容 min-content 之上（token 保底靠它），且 min-width:min-content 在全局
+   border-box 下会被 padding 吃掉、反而挤爆内容盒（实测 "10" 照样拆行） */
+.table-scroll-wrapper.table-wrap-mode table {
+  width: 100%;
+}
+
+.table-scroll-wrapper.table-wrap-mode th,
+.table-scroll-wrapper.table-wrap-mode td {
+  white-space: normal;
+  overflow-wrap: break-word;
+  min-width: 0;
 }
 
 .ProseMirror th {

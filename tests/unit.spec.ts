@@ -38,6 +38,7 @@ import {
 import { absolutePathOrEmpty } from '../src/shared/pathKey';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../src/shared/settings';
 import { parseQuizData } from '../src/renderer/src/editor/quizDataParser';
+import { classifyTableMode, TABLE_WRAP_THRESHOLD } from '../src/renderer/src/editor/tableAdapt';
 import { classifyLinkHref, planLinkOpen } from '../src/main/openLink';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
@@ -839,5 +840,28 @@ test.describe('planLinkOpen（链接打开决策，含 fs 存在性/白名单）
     });
     expect(planLinkOpen('javascript:alert(1)', doc).action).toBe('none');
     expect(planLinkOpen(42, doc).action).toBe('none');
+  });
+});
+
+test.describe('classifyTableMode（表格宽度三态判定）', () => {
+  test('阈值常量与边界语义', () => {
+    expect(TABLE_WRAP_THRESHOLD).toBe(2);
+    const d = 1000;
+    const t = TABLE_WRAP_THRESHOLD;
+    // fit：表宽 ≤ 显示宽
+    expect(classifyTableMode(500, d)).toBe('fit');
+    expect(classifyTableMode(1000, d)).toBe('fit');
+    // wrap：显示宽 < 表宽 < 阈值×
+    expect(classifyTableMode(1000.1, d)).toBe('wrap');
+    expect(classifyTableMode(d * t - 0.1, d)).toBe('wrap');
+    // scroll：表宽 ≥ 阈值×（含等号）
+    expect(classifyTableMode(d * t, d)).toBe('scroll');
+    expect(classifyTableMode(5400, d)).toBe('scroll');
+  });
+
+  test('显示宽无效（0/NaN/负数）保守取 scroll', () => {
+    expect(classifyTableMode(800, 0)).toBe('scroll');
+    expect(classifyTableMode(800, -1)).toBe('scroll');
+    expect(classifyTableMode(800, Number.NaN)).toBe('scroll');
   });
 });

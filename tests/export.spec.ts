@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeApp, launchApp, loadContent, sendCommand, type AppHandle } from './helpers';
 import { pngBuffer } from './fixtures/png';
+import { TABLE_WRAP_THRESHOLD } from '../src/renderer/src/editor/tableAdapt';
 
 /* ============================================================
  * 导出（HTML / PDF / docx / PNG）
@@ -517,5 +518,125 @@ const quizData = [
     expect(texts.some((t) => t.includes('梯度消失的根本原因'))).toBe(true);
     expect(texts.some((t) => t.includes('学习率太小'))).toBe(true);
     expect(texts.some((t) => t.includes('深层分布失控'))).toBe(true);
+  });
+});
+
+test.describe('导出 HTML 表格自适应', () => {
+  test('与编辑器同阈值（轻微超宽换行、超阈值滚动）', async () => {
+    // 换行档构造目标倍数：(1, 阈值) 区间中点，两头留余量防字体度量漂移
+    const WRAP_MID = (1 + TABLE_WRAP_THRESHOLD) / 2;
+    // 自装 export:document 桩拿 HTML 字符串自行落盘（前面 docx 用例已把
+    // 真实 handler 替换掉，桩自装不依赖用例顺序）
+    await app.app.evaluate(({ ipcMain }) => {
+      const g = globalThis as unknown as { __exportHtml?: string };
+      g.__exportHtml = undefined;
+      ipcMain.removeHandler('export:document');
+      ipcMain.handle('export:document', (_event, payload: unknown) => {
+        const p = payload as { html?: string };
+        g.__exportHtml = p.html ?? '';
+        return { ok: true, canceled: false, path: '' };
+      });
+    });
+
+    /** 触发导出并等渲染层 HTML 送抵主进程桩 */
+    async function exportHtmlTo(md: string): Promise<string> {
+      // 先清残留再触发：否则第二趟轮询被上一趟的 HTML 立即短路，拿到旧文档
+      await app.app.evaluate(() => {
+        const g = globalThis as unknown as { __exportHtml?: string };
+        g.__exportHtml = undefined;
+      });
+      await loadContent(app, md);
+      await triggerExport('html');
+      await expect
+        .poll(() =>
+          app.app.evaluate(() => {
+            const g = globalThis as unknown as { __exportHtml?: string };
+            return typeof g.__exportHtml === 'string' && g.__exportHtml.includes('<table')
+              ? true
+              : false;
+          })
+        )
+        .toBe(true);
+      return app.app.evaluate(() => {
+        const g = globalThis as unknown as { __exportHtml?: string };
+        return g.__exportHtml!;
+      });
+    }
+
+    /** 把导出 HTML 落盘后在主进程隐藏窗装载（与 PDF 导出同 loadFile 路径），跑内联脚本后测表格模式 */
+    async function measureExportedTables(
+      html: string
+    ): Promise<
+      { natural: number; display: number; wrapClass: boolean; tdWhiteSpace: string; scrollable: boolean }[]
+    > {
+      writeFileSync(HTML_OUT, html, 'utf-8');
+      return app.app.evaluate(async ({ BrowserWindow }, file: string) => {
+        const win = new BrowserWindow({ show: false, width: 1200, height: 800 });
+        await win.loadFile(file);
+        // 内联脚本 DOMContentLoaded 同步 adapt()；再等一拍防布局迟滞
+        await new Promise((r) => setTimeout(r, 300));
+        const rows = (await win.webContents.executeJavaScript(`(() => {
+          return Array.from(document.querySelectorAll('.table-scroll-wrapper')).map((w) => {
+            const t = w.querySelector('table');
+            const had = w.classList.contains('table-wrap-mode');
+            w.classList.remove('table-wrap-mode');
+            const natural = t ? t.offsetWidth : 0;
+            const display = w.clientWidth;
+            if (had) w.classList.add('table-wrap-mode');
+            const td = t ? t.querySelector('tbody td') : null;
+            return {
+              natural,
+              display,
+              wrapClass: w.classList.contains('table-wrap-mode'),
+              tdWhiteSpace: td ? getComputedStyle(td).whiteSpace : '',
+              scrollable: w.scrollWidth > w.clientWidth + 1
+            };
+          });
+        })()`)) as {
+          natural: number;
+          display: number;
+          wrapClass: boolean;
+          tdWhiteSpace: string;
+          scrollable: boolean;
+        }[];
+        win.destroy();
+        return rows;
+      }, HTML_OUT);
+    }
+
+    const uniformTable = (cols: number): string => {
+      const cell = '内容内容';
+      return [
+        `| ${Array.from({ length: cols }, () => '表头').join(' | ')} |`,
+        `| ${Array.from({ length: cols }, () => '---').join(' | ')} |`,
+        `| ${Array.from({ length: cols }, () => cell).join(' | ')} |`
+      ].join('\n');
+    };
+
+    // 第一趟：20 列探针表，实测列宽与显示宽（导出页几何与编辑器不同，须在导出页测）
+    const probeRows = await measureExportedTables(await exportHtmlTo(uniformTable(20)));
+    const probe = probeRows[0];
+    expect(probe.natural).toBeGreaterThan(probe.display); // 探针表必超宽
+    const colWidth = probe.natural / 20;
+    const cols = Math.max(2, Math.round((probe.display * WRAP_MID) / colWidth));
+
+    // 第二趟：轻微超宽表（cols 列）+ 超宽表（40 列），同文档验证两档
+    const rows = await measureExportedTables(
+      await exportHtmlTo(`${uniformTable(cols)}\n\n${uniformTable(40)}`)
+    );
+    expect(rows.length).toBe(2);
+    const [slight, wide] = rows;
+    // 前置：两表确实分落 (显示宽, 阈值×) 与 ≥阈值× 两档（防字体度量漂移误测）
+    expect(slight.natural).toBeGreaterThan(slight.display);
+    expect(slight.natural).toBeLessThan(slight.display * TABLE_WRAP_THRESHOLD);
+    expect(wide.natural).toBeGreaterThanOrEqual(wide.display * TABLE_WRAP_THRESHOLD);
+    // 轻微超宽：换行铺满、无横滚
+    expect(slight.wrapClass).toBe(true);
+    expect(slight.tdWhiteSpace).toBe('normal');
+    expect(slight.scrollable).toBe(false);
+    // 超宽：保持不换行 + 横滚
+    expect(wide.wrapClass).toBe(false);
+    expect(wide.tdWhiteSpace).toBe('nowrap');
+    expect(wide.scrollable).toBe(true);
   });
 });
