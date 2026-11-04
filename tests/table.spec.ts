@@ -274,9 +274,7 @@ test.describe('表格宽度自适应', () => {
       document.documentElement.style.setProperty('--editor-max-width', '360px');
       window.dispatchEvent(new Event('resize'));
     });
-    await expect
-      .poll(async () => (await measureTable()).wrapClass, { timeout: 5000 })
-      .toBe(false);
+    await expect.poll(async () => (await measureTable()).wrapClass, { timeout: 5000 }).toBe(false);
     const after = await measureTable();
     expect(after.tdWhiteSpace).toBe('nowrap');
     expect(after.scrollable).toBe(true);

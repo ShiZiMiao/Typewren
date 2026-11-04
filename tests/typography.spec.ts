@@ -62,9 +62,9 @@ test.describe('软换行渲染与 Typora 对齐排版', () => {
     await app.window.keyboard.type('X');
     await app.window.waitForTimeout(300);
     await sendCommand(app, 'save');
-    await expect.poll(() => readFileSync(ROUNDTRIP_PATH, 'utf-8')).toBe(
-      content.replace('段落乙\n', '段落乙X\n')
-    );
+    await expect
+      .poll(() => readFileSync(ROUNDTRIP_PATH, 'utf-8'))
+      .toBe(content.replace('段落乙\n', '段落乙X\n'));
   });
 
   test('Typora 对齐：标题字号/下划线、引用白底竖条、行内码无边框、表格紧凑', async () => {

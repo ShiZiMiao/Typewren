@@ -88,7 +88,8 @@ export function sanitizeSettings(value: unknown): AppSettings {
   const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const L = SETTINGS_LIMITS;
   const lineHeightRaw = num(raw.lineHeight, DEFAULT_SETTINGS.lineHeight);
-  const lineHeight = lineHeightRaw === LEGACY_LINE_HEIGHT_DEFAULT ? DEFAULT_SETTINGS.lineHeight : lineHeightRaw;
+  const lineHeight =
+    lineHeightRaw === LEGACY_LINE_HEIGHT_DEFAULT ? DEFAULT_SETTINGS.lineHeight : lineHeightRaw;
   return {
     fontFamily:
       typeof raw.fontFamily === 'string'
@@ -100,12 +101,7 @@ export function sanitizeSettings(value: unknown): AppSettings {
       L.fontSize.max,
       DEFAULT_SETTINGS.fontSize
     ),
-    lineHeight: clamp(
-      lineHeight,
-      L.lineHeight.min,
-      L.lineHeight.max,
-      DEFAULT_SETTINGS.lineHeight
-    ),
+    lineHeight: clamp(lineHeight, L.lineHeight.min, L.lineHeight.max, DEFAULT_SETTINGS.lineHeight),
     editorWidth: clamp(
       num(raw.editorWidth, DEFAULT_SETTINGS.editorWidth),
       L.editorWidth.min,

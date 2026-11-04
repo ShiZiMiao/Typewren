@@ -590,10 +590,14 @@ test.describe('导出 HTML 表格自适应', () => {
     }
 
     /** 把导出 HTML 落盘后在主进程隐藏窗装载（与 PDF 导出同 loadFile 路径），跑内联脚本后测表格模式 */
-    async function measureExportedTables(
-      html: string
-    ): Promise<
-      { natural: number; display: number; wrapClass: boolean; tdWhiteSpace: string; scrollable: boolean }[]
+    async function measureExportedTables(html: string): Promise<
+      {
+        natural: number;
+        display: number;
+        wrapClass: boolean;
+        tdWhiteSpace: string;
+        scrollable: boolean;
+      }[]
     > {
       writeFileSync(HTML_OUT, html, 'utf-8');
       return app.app.evaluate(async ({ BrowserWindow }, file: string) => {
