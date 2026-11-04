@@ -1,8 +1,5 @@
 # Typewren
 
-> 单栏所见即所得 Markdown 桌面编辑器。
-> 输入语法即时渲染，仅光标所在节点临时显示原始标记——**没有分栏预览**。
-
 Typewren 基于 Electron + Milkdown（ProseMirror），用原生 TypeScript 渲染层（无前端框架）实现
 极简、沉浸的写作体验。
 
