@@ -40,6 +40,11 @@ import { DEFAULT_SETTINGS, sanitizeSettings } from '../src/shared/settings';
 import { parseQuizData } from '../src/renderer/src/editor/quizDataParser';
 import { classifyTableMode, TABLE_WRAP_THRESHOLD } from '../src/renderer/src/editor/tableAdapt';
 import { classifyLinkHref, planLinkOpen } from '../src/main/openLink';
+import {
+  buildContextMenuSpec,
+  type ContextMenuEditFlags,
+  type ContextMenuParamsLike
+} from '../src/main/contextMenu';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -863,5 +868,114 @@ test.describe('classifyTableMode（表格宽度三态判定）', () => {
     expect(classifyTableMode(800, 0)).toBe('scroll');
     expect(classifyTableMode(800, -1)).toBe('scroll');
     expect(classifyTableMode(800, Number.NaN)).toBe('scroll');
+  });
+});
+
+test.describe('buildContextMenuSpec（右键菜单项）', () => {
+  const flags = (over: Partial<ContextMenuEditFlags> = {}): ContextMenuEditFlags => ({
+    canUndo: false,
+    canRedo: false,
+    canCut: false,
+    canCopy: false,
+    canPaste: false,
+    canSelectAll: true,
+    ...over
+  });
+  const params = (over: Partial<ContextMenuParamsLike> = {}): ContextMenuParamsLike => ({
+    linkURL: '',
+    misspelledWord: '',
+    dictionarySuggestions: [],
+    editFlags: flags(),
+    ...over
+  });
+  /** 只取动作项（含补全后的 action 载荷） */
+  const actionsOf = (spec: ReturnType<typeof buildContextMenuSpec>) =>
+    spec.flatMap((entry) => (entry.type === 'action' ? [entry.action] : []));
+  const rolesOf = (spec: ReturnType<typeof buildContextMenuSpec>) =>
+    spec.flatMap((entry) =>
+      entry.type === 'role'
+        ? [{ role: entry.role, label: entry.label, enabled: entry.enabled }]
+        : []
+    );
+
+  test('编辑命令固定六项，启用态跟随 editFlags', () => {
+    const spec = buildContextMenuSpec(
+      params({
+        editFlags: flags({
+          canUndo: true,
+          canRedo: false,
+          canCut: true,
+          canCopy: true,
+          canPaste: false
+        })
+      })
+    );
+    expect(rolesOf(spec)).toEqual([
+      { role: 'undo', label: '撤销', enabled: true },
+      { role: 'redo', label: '重做', enabled: false },
+      { role: 'cut', label: '剪切', enabled: true },
+      { role: 'copy', label: '复制', enabled: true },
+      { role: 'paste', label: '粘贴', enabled: false },
+      { role: 'selectAll', label: '全选', enabled: true }
+    ]);
+    expect(actionsOf(spec)).toEqual([]);
+  });
+
+  test('拼写建议最多五条，无建议时仍保留「添加到词典」', () => {
+    const suggestions = ['receive', 'relieve', 'reprieve', 'deceive', 'perceive', 'conceive'];
+    const spec = buildContextMenuSpec(
+      params({ misspelledWord: 'recieve', dictionarySuggestions: suggestions })
+    );
+    expect(actionsOf(spec)).toEqual([
+      { kind: 'replace-misspelling', word: 'receive' },
+      { kind: 'replace-misspelling', word: 'relieve' },
+      { kind: 'replace-misspelling', word: 'reprieve' },
+      { kind: 'replace-misspelling', word: 'deceive' },
+      { kind: 'replace-misspelling', word: 'perceive' },
+      { kind: 'add-to-dictionary', word: 'recieve' }
+    ]);
+
+    const noSuggestions = buildContextMenuSpec(params({ misspelledWord: 'recieve' }));
+    expect(actionsOf(noSuggestions)).toEqual([{ kind: 'add-to-dictionary', word: 'recieve' }]);
+
+    // 没有错词时不出现拼写区
+    expect(actionsOf(buildContextMenuSpec(params()))).toEqual([]);
+  });
+
+  test('链接：仅外链提供打开/复制（相对链接的 linkURL 基准是应用目录）', () => {
+    const spec = buildContextMenuSpec(params({ linkURL: 'https://example.com/a?b=1' }));
+    expect(actionsOf(spec)).toEqual([
+      { kind: 'open-link', href: 'https://example.com/a?b=1' },
+      { kind: 'copy-link', href: 'https://example.com/a?b=1' }
+    ]);
+
+    // 未知协议 / 本地解析后的 file URL 都不提供（与 Ctrl+点击的安全口径一致）
+    expect(actionsOf(buildContextMenuSpec(params({ linkURL: 'javascript:alert(1)' })))).toEqual([]);
+    expect(
+      actionsOf(buildContextMenuSpec(params({ linkURL: 'file:///D:/app/out/renderer/x.md' })))
+    ).toEqual([]);
+  });
+
+  test('拼写+外链可同时出现（顺序：拼写 → 编辑 → 链接）', () => {
+    const spec = buildContextMenuSpec(
+      params({
+        linkURL: 'https://example.com/a',
+        misspelledWord: 'recieve',
+        dictionarySuggestions: ['receive']
+      })
+    );
+    const kinds = spec.map((entry) => {
+      if (entry.type === 'role') return `role:${entry.role}`;
+      if (entry.type === 'action') return entry.action.kind;
+      return 'separator';
+    });
+    expect(kinds.slice(0, 5)).toEqual([
+      'replace-misspelling',
+      'separator',
+      'add-to-dictionary',
+      'separator',
+      'role:undo'
+    ]);
+    expect(kinds.slice(-3)).toEqual(['separator', 'open-link', 'copy-link']);
   });
 });

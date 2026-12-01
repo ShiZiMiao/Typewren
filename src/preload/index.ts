@@ -110,6 +110,12 @@ const api: TypewrenApi = {
 
   openLink: (href) => ipcRenderer.send('file:open-link', href),
 
+  copyImageAt: (x, y) => ipcRenderer.send('image:copy-at', { x, y }),
+
+  readImageDataUrl: (path) => ipcRenderer.invoke('image:read-data-url', path),
+
+  writeRichClipboard: (html, text) => ipcRenderer.send('clipboard:write-rich', { html, text }),
+
   takePendingOpen: () => ipcRenderer.invoke('file:take-pending-open'),
 
   saveDraft: (payload) => ipcRenderer.send('draft:save', payload),

@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import { BrowserWindow, clipboard, ClipboardItem, ipcMain, dialog, shell } from 'electron';
 import { promises as fsp } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -364,5 +364,37 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
     if (outcome.action === 'external') void shell.openExternal(outcome.url);
     else if (outcome.action === 'open-system') void shell.openPath(outcome.path);
     else if (outcome.action === 'open-window') void deps.openFileInNewWindow(win, outcome.path);
+  });
+
+  // ---------- 选中图片复制位图（渲染层 Ctrl+C 接管，见 editor/imageCopy.ts） ----------
+  // 写位图只能走 webContents.copyImageAt（Electron 44 已移除 clipboard.writeImage，
+  // ClipboardItem 写 image/png 实测不落位图，见 AGENTS 决策 #27）。
+  // 坐标 = 渲染层视口 CSS px（图片可见区域中心），与 context-menu 事件同一空间。
+  ipcMain.on('image:copy-at', (event, payload: unknown) => {
+    const win = winOf(event.sender);
+    if (!win || win.isDestroyed()) return;
+    if (typeof payload !== 'object' || payload === null) return;
+    const { x, y } = payload as { x?: unknown; y?: unknown };
+    if (typeof x !== 'number' || typeof y !== 'number') return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    // floor：copyImageAt 是整数像素命中测试（渲染层已按可见区域中心取整，
+    // 这里再兜一层小数；round 会让 1px 图落到右/下边界之外）
+    win.webContents.copyImageAt(Math.floor(x), Math.floor(y));
+  });
+
+  // ---------- 混合选区富文本复制（文字+图片，渲染层已内嵌图片 data URI） ----------
+  // Electron 44 的 clipboard.write 支持 text/html（实测落盘为 CF_HTML + 纯文本）；
+  // 单写 image/png 不生效，但与文本格式同批写时位图能落（备选方案，见决策 #27）。
+  // 当前混合复制只写 HTML/文本两种格式。
+  ipcMain.on('clipboard:write-rich', (_event, payload: unknown) => {
+    if (typeof payload !== 'object' || payload === null) return;
+    const { html, text } = payload as { html?: unknown; text?: unknown };
+    if (typeof html !== 'string' || typeof text !== 'string') return;
+    if (html.length === 0) return;
+    void clipboard
+      .write([new ClipboardItem({ 'text/html': html, 'text/plain': text })])
+      .catch(() => {
+        // 剪贴板被占用/系统拒绝：静默失败（与其它剪贴板动作同口径）
+      });
   });
 }

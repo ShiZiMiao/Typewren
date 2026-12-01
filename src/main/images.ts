@@ -290,6 +290,30 @@ export function registerImageHandlers(): void {
     return result.filePaths;
   });
 
+  // ---------- 图片文件 → data URL（混合选区复制把图片内嵌进剪贴板 HTML） ----------
+  // 校验口径与 typewren-img 协议一致：绝对路径 + 受支持图片扩展名；上限同落盘
+  ipcMain.handle(
+    'image:read-data-url',
+    async (_event, filePath: unknown): Promise<string | null> => {
+      if (typeof filePath !== 'string' || !isAbsolute(filePath) || !isImagePath(filePath)) {
+        return null;
+      }
+      const absolute = resolve(filePath);
+      try {
+        const stat = await fsp.stat(absolute);
+        if (!stat.isFile() || stat.size === 0 || stat.size > MAX_IMAGE_BYTES) return null;
+        const buffer = await fsp.readFile(absolute);
+        const dot = absolute.lastIndexOf('.');
+        const ext = dot >= 0 ? absolute.slice(dot).toLowerCase() : '';
+        const mime = IMAGE_MIME[ext];
+        if (!mime) return null;
+        return `data:${mime};base64,${buffer.toString('base64')}`;
+      } catch {
+        return null;
+      }
+    }
+  );
+
   // ---------- 本地文件 → assets 复制 ----------
   ipcMain.handle(
     'image:save-from-path',

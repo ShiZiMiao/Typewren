@@ -145,6 +145,26 @@ export interface TypewrenApi {
   openLink(href: string): void;
 
   /**
+   * 把视口坐标处的图片写入系统剪贴板（选中图片按 Ctrl+C / 编辑菜单「复制」时
+   * 由渲染层接管调用）。位图写出只能走主进程 webContents.copyImageAt——
+   * Electron 44 已移除 clipboard.writeImage（见 AGENTS 决策 #27）。
+   * 坐标与 context-menu 事件同一空间：视口 CSS px，页面级 zoom 恒为 1。
+   */
+  copyImageAt(x: number, y: number): void;
+
+  /**
+   * 读取本地图片为 data URL（混合选区复制时把图片内嵌进剪贴板 HTML）。
+   * 主进程校验绝对路径 + 受支持图片扩展名；失败/超限返回 null。
+   */
+  readImageDataUrl(path: string): Promise<string | null>;
+
+  /**
+   * 写富文本剪贴板（文字 + 图片的混合选区复制）。
+   * html 里的本地图片已由渲染层内嵌为 data URI，text 为纯文本表示。
+   */
+  writeRichClipboard(html: string, text: string): void;
+
+  /**
    * 拉取主进程为本窗口登记的“待打开”文件（文件关联/二次启动/新窗口打开/
    * 崩溃恢复/会话恢复场景），取后即删；无待打开文件返回 null。
    * restore=true 时为崩溃恢复草稿，加载后须置脏。

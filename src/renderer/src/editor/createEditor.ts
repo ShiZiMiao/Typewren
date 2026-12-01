@@ -46,6 +46,8 @@ import {
 } from './mermaid';
 import { remarkTocPlugin, tocRefreshPlugin, tocSchema, tocView } from './toc';
 import { imageSrcView } from './imageView';
+import { copySelectedImage } from './imageCopy';
+import { copyRichSelection, markCopyEvent, selectionContainsImage } from './richCopy';
 import { installTableAdaptation, scheduleTableAdaptation } from './tableAdapt';
 import { tableTools } from './tableTools';
 import { taskListToggle } from './taskToggle';
@@ -199,6 +201,24 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
         handlePaste: (_view, event) => {
           if (options.onPaste) return options.onPaste(event);
           return false;
+        },
+        handleDOMEvents: {
+          ...prev.handleDOMEvents,
+          // 复制图片：
+          // - 选区恰好一张图 → 写真实位图（聊天软件可直接粘贴，issue #2）
+          // - 选区含图片的混合内容（文字+图/多图）→ HTML 内嵌图片 data URI，
+          //   外部富文本目标可完整粘贴（见 richCopy.ts）
+          copy: (view, event) => {
+            const epoch = markCopyEvent();
+            if (copySelectedImage(view)) {
+              event.preventDefault();
+              return true;
+            }
+            if (!selectionContainsImage(view)) return false;
+            event.preventDefault();
+            void copyRichSelection(view, epoch);
+            return true;
+          }
         },
         handleKeyDown: (view, event) => {
           const sel = view.state.selection;

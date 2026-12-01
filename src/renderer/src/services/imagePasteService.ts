@@ -91,6 +91,36 @@ export class ImageService {
     return `./${encodeMarkdownPath(rel)}`;
   }
 
+  /**
+   * 富文本粘贴（混合复制/外部 HTML）：把 HTML 里 data URI 图片逐个落盘到
+   * 当前文档 assets，src 换成文档内 Markdown 引用，避免 base64 写进 Markdown。
+   * 落盘失败/非法 data URI 保持原样（至少图还能显示），不阻断整段粘贴。
+   */
+  async localizeHtmlImages(html: string): Promise<string> {
+    if (!html.includes('data:image/')) return html;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    for (const img of Array.from(doc.querySelectorAll('img'))) {
+      const src = img.getAttribute('src') ?? '';
+      if (!src.startsWith('data:image/')) continue;
+      const localized = await this.saveDataUrl(src);
+      if (localized) img.setAttribute('src', localized);
+    }
+    return doc.body.innerHTML;
+  }
+
+  /** data URI 图片 → 落盘并返回 Markdown 引用；非 base64/失败返回 null */
+  private async saveDataUrl(src: string): Promise<string | null> {
+    const match = /^data:([^;,]+);base64,(.*)$/s.exec(src);
+    if (!match) return null;
+    const [, mime, base64] = match;
+    const result = await this.api.saveImageFromData({
+      base64,
+      mime: mime || 'image/png',
+      docPath: this.docPath()
+    });
+    return result.ok && result.savedPath ? this.markdownSrc(result.savedPath) : null;
+  }
+
   private insertImage(src: string): void {
     insertMarkdown(this.editor, `![](${src})`);
   }

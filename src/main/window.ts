@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, nativeTheme, screen, shell } from 'electron';
 
 import { attachCloseGuard } from './closeGuard';
+import { attachContextMenu } from './contextMenu';
 import { registerPendingOpen, sendCommand } from './io';
 import { attachZoomShortcuts } from './zoom';
 import { findWindowByDoc, scheduleSessionSave } from './docRegistry';
@@ -126,6 +127,8 @@ export function createMainWindow(): BrowserWindow {
   attachCloseGuard(win, sendCommand);
   // 缩放快捷键抢占层（before-input-event，先于页面与菜单加速器）
   attachZoomShortcuts(win.webContents);
+  // 右键菜单（编辑命令 / 链接 / 拼写建议；图片复制由「复制」链路承担，见 contextMenu.ts）
+  attachContextMenu(win);
 
   // 启动标志经 URL query 传给 preload（沙箱 preload 拿不到 process.argv/env）
   const launchParams = new URLSearchParams();

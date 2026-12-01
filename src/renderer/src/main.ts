@@ -51,6 +51,7 @@ import {
   handleImagePaste
 } from '@/services/imagePasteService';
 import { refreshAllImageSrcs, setImageDocDirProvider } from '@/editor/imageView';
+import { installRichPaste } from '@/editor/richPaste';
 import { setMermaidThemeSource } from '@/editor/mermaid';
 import { registerCommandRouter } from '@/commandRouter';
 import { localStore, sessionStore } from '@/util/storage';
@@ -484,6 +485,8 @@ async function bootstrap(): Promise<void> {
     }, 100);
   };
   const imageService = new ImageService(window.typewren, instance.editor, fileService);
+  // 富文本粘贴（混合复制/外部 HTML 的 data URI 图片）→ 落盘 assets 后再插入
+  installRichPaste(instance.view(), (html) => imageService.localizeHtmlImages(html));
 
   /* ---------- 搜索栏 ---------- */
   const searchBar = createSearchBar(
