@@ -10,7 +10,6 @@ import { renderMath } from './math';
 import { decodeImageRef } from './imageView';
 import { fillExportToc } from './toc';
 import { buildDocxDoc } from './docxExport';
-import { TABLE_WRAP_THRESHOLD } from './tableAdapt';
 
 import variablesCss from '../styles/variables.css?raw';
 import editorCss from '../styles/editor.css?raw';
@@ -89,59 +88,19 @@ function highlightCodeBlocks(root: HTMLElement): void {
   });
 }
 
-/** 把表格包进 .table-scroll-wrapper，与编辑器的横向滚动行为一致（打印时由 CSS 覆盖） */
+/** 把表格包进 .table-scroll-wrapper > .table-scroll-viewport，与编辑器同构
+ *  （换行/溢出规则同 CSS；导出无粘性滚动条脚本，原生滚动条兜底；打印由 CSS 覆盖） */
 function wrapTables(root: HTMLElement): void {
   root.querySelectorAll('table').forEach((table) => {
     const wrapped = document.createElement('div');
     wrapped.className = 'table-scroll-wrapper';
+    const viewport = document.createElement('div');
+    viewport.className = 'table-scroll-viewport';
     table.replaceWith(wrapped);
-    wrapped.appendChild(table);
+    wrapped.appendChild(viewport);
+    viewport.appendChild(table);
   });
 }
-
-/**
- * 导出 HTML 的表格自适应内联脚本（与 editor/tableAdapt.ts 同阈值同口径）：
- * 规范态（默认 nowrap）测 table.offsetWidth vs wrapper.clientWidth，
- * 轻微超宽（低于阈值倍）加 .table-wrap-mode 换行铺满，否则保持滚动。
- * 脚本被禁用/失败时默认态 = 滚动（现状），优雅降级。
- * 打印（PDF/浏览器打印）不受它影响：export.css @media print 强制换行。
- */
-const TABLE_ADAPT_SCRIPT = `<!--typewren-table-adapt-->
-<script>
-(function () {
-  var THRESHOLD = ${TABLE_WRAP_THRESHOLD};
-  function adapt() {
-    var wrappers = document.querySelectorAll('.table-scroll-wrapper');
-    var dims = [];
-    for (var i = 0; i < wrappers.length; i++) {
-      wrappers[i].classList.remove('table-wrap-mode');
-    }
-    for (var j = 0; j < wrappers.length; j++) {
-      var w = wrappers[j];
-      var t = w.querySelector('table');
-      dims.push({ w: w, natural: t ? t.offsetWidth : 0, display: w.clientWidth });
-    }
-    for (var k = 0; k < dims.length; k++) {
-      var d = dims[k];
-      if (d.display > 0 && d.natural > d.display && d.natural < d.display * THRESHOLD) {
-        d.w.classList.add('table-wrap-mode');
-      }
-    }
-  }
-  var timer = 0;
-  function schedule() {
-    if (timer) return;
-    timer = setTimeout(function () { timer = 0; adapt(); }, 50);
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', adapt);
-  } else {
-    adapt();
-  }
-  window.addEventListener('load', schedule);
-  window.addEventListener('resize', schedule);
-})();
-</script>`;
 
 /**
  * 解除非白名单协议的链接 href（javascript:/data: 等会活进导出文件）。
@@ -210,7 +169,6 @@ ${katexCss}
 <main class="export-root">
 <div class="ProseMirror">${content.innerHTML}</div>
 </main>
-${TABLE_ADAPT_SCRIPT}
 </body>
 </html>`;
 }

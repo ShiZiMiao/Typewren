@@ -45,6 +45,7 @@
   --code-border: #e3e7ec;
   --quote-bar: #dfe2e5;
   --table-head-bg: #f8f8f8;
+  --table-scroll-shadow: rgba(20, 30, 45, 0.18);
   /* 分隔细线（hr 与 h1/h2 下划线，对齐 Typora 的 #e7e7e7/#eee） */
   --rule-color: #e7e7e7;
 
@@ -89,6 +90,7 @@
   --code-border: #2b313a;
   --quote-bar: #4a5563;
   --table-head-bg: #262c33;
+  --table-scroll-shadow: rgba(0, 0, 0, 0.55);
   --rule-color: #3b434c;
 
   /* highlight.js token 颜色（暗色，One Dark 风） */

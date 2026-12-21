@@ -1,6 +1,5 @@
 import { AppSettings, DEFAULT_SETTINGS, sanitizeSettings } from '../../../shared/settings';
 import { applyPreference } from '@/ui/theme';
-import { scheduleTableAdaptation } from '@/editor/tableAdapt';
 
 /* ============================================================
  * 应用设置（渲染进程侧）：单一状态源 + 即时应用
@@ -56,8 +55,7 @@ function applyTypography(s: AppSettings): void {
   st.setProperty('--editor-font-size', `${s.fontSize}px`);
   st.setProperty('--editor-line-height', String(s.lineHeight));
   st.setProperty('--editor-max-width', `min(90vw, ${s.editorWidth}px)`);
-  // 字号/列宽变化改变表格自然宽（ResizeObserver 对纯字号变化不一定触发）
-  scheduleTableAdaptation();
+  // 字号/列宽变化由表格视图自身 ResizeObserver 重新同步粘性滚动条与阴影
 }
 
 function applyCapabilities(s: AppSettings): void {

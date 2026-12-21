@@ -38,7 +38,7 @@ import {
 import { absolutePathOrEmpty } from '../src/shared/pathKey';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../src/shared/settings';
 import { parseQuizData } from '../src/renderer/src/editor/quizDataParser';
-import { classifyTableMode, TABLE_WRAP_THRESHOLD } from '../src/renderer/src/editor/tableAdapt';
+import { computeTableScrollState } from '../src/renderer/src/editor/tableScroll';
 import { classifyLinkHref, planLinkOpen } from '../src/main/openLink';
 import {
   buildContextMenuSpec,
@@ -848,26 +848,56 @@ test.describe('planLinkOpen（链接打开决策，含 fs 存在性/白名单）
   });
 });
 
-test.describe('classifyTableMode（表格宽度三态判定）', () => {
-  test('阈值常量与边界语义', () => {
-    expect(TABLE_WRAP_THRESHOLD).toBe(2);
-    const d = 1000;
-    const t = TABLE_WRAP_THRESHOLD;
-    // fit：表宽 ≤ 显示宽
-    expect(classifyTableMode(500, d)).toBe('fit');
-    expect(classifyTableMode(1000, d)).toBe('fit');
-    // wrap：显示宽 < 表宽 < 阈值×
-    expect(classifyTableMode(1000.1, d)).toBe('wrap');
-    expect(classifyTableMode(d * t - 0.1, d)).toBe('wrap');
-    // scroll：表宽 ≥ 阈值×（含等号）
-    expect(classifyTableMode(d * t, d)).toBe('scroll');
-    expect(classifyTableMode(5400, d)).toBe('scroll');
+test.describe('computeTableScrollState（表格横向滚动状态）', () => {
+  test('无溢出：不显示滚动条/阴影', () => {
+    expect(computeTableScrollState(0, 1000, 1000)).toEqual({
+      overflow: false,
+      canScrollLeft: false,
+      canScrollRight: false
+    });
+    expect(computeTableScrollState(0, 1000, 999)).toEqual({
+      overflow: false,
+      canScrollLeft: false,
+      canScrollRight: false
+    });
+    // 1px 亚像素误差不算溢出
+    expect(computeTableScrollState(0, 1000, 1001).overflow).toBe(false);
   });
 
-  test('显示宽无效（0/NaN/负数）保守取 scroll', () => {
-    expect(classifyTableMode(800, 0)).toBe('scroll');
-    expect(classifyTableMode(800, -1)).toBe('scroll');
-    expect(classifyTableMode(800, Number.NaN)).toBe('scroll');
+  test('有溢出：左缘/中间/右缘三态', () => {
+    expect(computeTableScrollState(0, 1000, 2500)).toEqual({
+      overflow: true,
+      canScrollLeft: false,
+      canScrollRight: true
+    });
+    expect(computeTableScrollState(500, 1000, 2500)).toEqual({
+      overflow: true,
+      canScrollLeft: true,
+      canScrollRight: true
+    });
+    expect(computeTableScrollState(1500, 1000, 2500)).toEqual({
+      overflow: true,
+      canScrollLeft: true,
+      canScrollRight: false
+    });
+  });
+
+  test('越界/空尺寸容错', () => {
+    expect(computeTableScrollState(-10, 1000, 2500)).toEqual({
+      overflow: true,
+      canScrollLeft: false,
+      canScrollRight: true
+    });
+    expect(computeTableScrollState(9999, 1000, 2500)).toEqual({
+      overflow: true,
+      canScrollLeft: true,
+      canScrollRight: false
+    });
+    expect(computeTableScrollState(0, 0, 0)).toEqual({
+      overflow: false,
+      canScrollLeft: false,
+      canScrollRight: false
+    });
   });
 });
 

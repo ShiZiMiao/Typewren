@@ -18,8 +18,9 @@ body {
   padding: 32px 28px 96px;
 }
 
-/* 表格横向滚动：导出页同样由 .table-scroll-wrapper 承载（与编辑器一致） */
-.export-root .table-scroll-wrapper {
+/* 表格横向滚动：导出页同构 .table-scroll-wrapper > .table-scroll-viewport
+   （与编辑器共用 editor.css 规则；导出静态页无粘性滚动条，原生滚动条兜底） */
+.export-root .table-scroll-viewport {
   overflow-x: auto;
 }
 
@@ -38,14 +39,13 @@ body {
   }
 
   /* 表格在打印时取消横向滚动，允许单元格换行以适配页宽。
-     选择器特异性须 ≥(0,2,1) 压过 editor.css 的
-     .table-scroll-wrapper.table-wrap-mode（导出内联脚本可能已加类），
-     且 export.css 级联晚于 editor.css——打印一律换行，与屏幕态三态无关 */
-  .export-root .table-scroll-wrapper {
+     选择器特异性 ≥(0,2,1) 压过 editor.css 的 .ProseMirror th/td（0,1,1），
+     且 export.css 级联晚于 editor.css——打印一律换行，与屏幕态无关 */
+  .export-root .table-scroll-viewport {
     overflow: visible;
   }
 
-  .export-root .table-scroll-wrapper table {
+  .export-root .table-scroll-viewport table {
     width: 100%;
     min-width: 0;
   }
@@ -53,7 +53,7 @@ body {
   .export-root .table-scroll-wrapper th,
   .export-root .table-scroll-wrapper td {
     white-space: normal;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
     min-width: 0;
   }
 

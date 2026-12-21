@@ -125,7 +125,9 @@ function positionToolbar(view: EditorView, tablePos: number): void {
   const tableDom = view.nodeDOM(tablePos) as HTMLElement | null;
   if (!tableDom || !toolbarEl) return;
 
-  const rect = tableDom.getBoundingClientRect();
+  // 锚定真实 table 元素（NodeView 外层还包含粘性滚动条，不能把滚动条算进表底）
+  const anchor = (tableDom.querySelector('table') ?? tableDom) as HTMLElement;
+  const rect = anchor.getBoundingClientRect();
   const barRect = toolbarEl.getBoundingClientRect();
 
   let top = rect.top - barRect.height - TOOLBAR_GAP_PX;

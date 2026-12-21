@@ -48,7 +48,7 @@ import { remarkTocPlugin, tocRefreshPlugin, tocSchema, tocView } from './toc';
 import { imageSrcView } from './imageView';
 import { copySelectedImage } from './imageCopy';
 import { copyRichSelection, markCopyEvent, selectionContainsImage } from './richCopy';
-import { installTableAdaptation, scheduleTableAdaptation } from './tableAdapt';
+import { createTableScrollBox } from './tableScroll';
 import { tableTools } from './tableTools';
 import { taskListToggle } from './taskToggle';
 import { linkOpenPlugin } from './linkOpen';
@@ -101,8 +101,6 @@ export interface EditorInstance {
   editor: Editor;
   view(): EditorView;
   focus(): void;
-  /** 表格宽度自适应的 ResizeObserver/resize 监听拆除（编辑器销毁时调用） */
-  disposeTableAdapt(): void;
 }
 
 export async function createEditor(options: CreateEditorOptions): Promise<EditorInstance> {
@@ -156,31 +154,28 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
    * 必须经 $view 宏注册 —— 若直接写进 editorViewOptionsCtx.nodeViews，
    * 会在 view 构造时被展开的 options 整体覆盖，导致其它 $view 注册的
    * nodeViews（如数学公式）全部失效（行内/块级公式在编辑器中不可见）。
-   * 宽度自适应（见 tableAdapt.ts）在 create/update 里只挂异步调度——
-   * 同步改 DOM 曾引发 PM 视图无限循环（git 61f19d6）。
+   * 换行与溢出由 CSS 决定（单元格始终可换行 + 最小列宽兜底），
+   * tableScroll.ts 只负责溢出时的粘性滚动条与滚动阴影；update 里只挂
+   * 异步尾沿同步，不在输入热路径读布局（同步改 DOM 曾引发 PM 视图
+   * 无限循环，git 61f19d6）。
    */
   const tableScrollView = $view(tableSchema.node, () => {
     return (_node: ProseNode, _view: EditorView, _getPos: () => number | undefined): NodeView => {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'table-scroll-wrapper';
-      const table = document.createElement('table');
-      const tbody = document.createElement('tbody');
-      table.appendChild(tbody);
-      wrapper.appendChild(table);
-      scheduleTableAdaptation();
+      const box = createTableScrollBox();
       return {
-        dom: wrapper,
-        contentDOM: tbody,
+        dom: box.dom,
+        contentDOM: box.contentDOM,
         update: (n: ProseNode) => {
           if (n.type.name !== 'table') return false;
-          scheduleTableAdaptation();
+          box.schedule();
           return true;
         },
-        // table-wrap-mode 类切换发生在 wrapper/table 上（contentDOM 之外），
+        destroy: () => box.destroy(),
+        // 阴影类/粘性滚动条/尺寸同步都发生在 contentDOM 之外，
         // 交还 PM 按"contentDOM 之外一律忽略"处理，否则 DOMObserver 会把
         // 视图自身维护的类变化当外部修改触发整视图重建（同 codeBlockView）
         ignoreMutation: (mutation: MutationRecord | { type: 'selection'; target: Node }) =>
-          !tbody.contains(mutation.target) && mutation.type !== 'selection'
+          !box.contentDOM.contains(mutation.target) && mutation.type !== 'selection'
       };
     };
   });
@@ -314,14 +309,9 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
     return editor.action((ctx) => ctx.get(editorViewCtx));
   }
 
-  // 表格宽度自适应：初始测一次 + 容器尺寸变化重测（editor 恒活到窗口关闭，
-  // teardown 只为完整性和测试预留）
-  const teardownTableAdapt = installTableAdaptation(view().dom);
-
   return {
     editor,
     view,
-    focus: () => view().focus(),
-    disposeTableAdapt: teardownTableAdapt
+    focus: () => view().focus()
   };
 }
