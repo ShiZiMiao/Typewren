@@ -231,7 +231,12 @@ test.describe('宽度调整保持阅读位置（滚动锚定）', () => {
       const scrollBefore = await local.window.evaluate(
         () => document.getElementById('editor-container')!.scrollTop
       );
-      expect(before).toContain('第 4');
+      // 只断言落在文档中部（不在文档头/尾）——具体段号随字体度量平台差异变化，
+      // 硬编码段号在 CI 上会误报（本地第 4 段、CI 第 24 段，scrollTop 相同）
+      const mid = before.match(/^第 (\d+) 段/);
+      expect(mid).not.toBeNull();
+      expect(Number(mid![1])).toBeGreaterThan(2);
+      expect(Number(mid![1])).toBeLessThan(75);
 
       // 通过偏好设置改编辑区宽度 → 关闭对话框后阅读位置不变（不被滚回光标处）
       await sendCommand(local, 'file:preferences');
