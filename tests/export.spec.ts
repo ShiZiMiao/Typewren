@@ -386,7 +386,7 @@ test.describe('导出图片', () => {
     writeFileSync(DOC, '![图](./assets/pic.png)\n', 'utf-8');
   });
 
-  test('导出 HTML 中本地图片 src 为 typewren-img:/data:（相对路径在临时目录必 404）', async () => {
+  test('导出 HTML 中本地图片内嵌为 data URI（真正自包含，不依赖应用协议）', async () => {
     const content = '![图](./assets/pic.png)\n';
     await loadContent(app, content, DOC);
     try {
@@ -400,17 +400,16 @@ test.describe('导出图片', () => {
     );
 
     const html = readFileSync(HTML_OUT, 'utf-8');
-    // 图片 src 已改写为本地协议（或 data:）——绝不保留 ./assets/ 相对引用
+    // 图片 src 已内嵌为 data URI——绝不保留 ./assets/ 相对引用，不再依赖 typewren-img 协议
     expect(html).not.toContain('src="./assets/');
+    expect(html).not.toContain('typewren-img://');
     const match = html.match(/<img src="([^"]+)"/);
     expect(match).toBeTruthy();
     const src = match![1];
-    expect(src.startsWith('typewren-img://local/') || src.startsWith('data:')).toBe(true);
-    // 协议 URL 解码后应指向文档同目录 assets/ 的真实文件
-    if (src.startsWith('typewren-img://local/')) {
-      const decoded = decodeURIComponent(src.slice('typewren-img://local/'.length));
-      expect(decoded).toBe(ASSET.replace(/\\/g, '/'));
-    }
+    expect(src.startsWith('data:image/png;base64,')).toBe(true);
+    // 导出成功后出现右下角提示卡（含文件名）
+    await expect(app.window.locator('#export-toast')).toBeVisible({ timeout: 8000 });
+    await expect(app.window.locator('#export-toast')).toContainText('已导出 HTML');
     // 远程/绝对 URL 不被改写
     await loadContent(app, '![远程](https://example.com/a.png)\n', DOC);
     try {

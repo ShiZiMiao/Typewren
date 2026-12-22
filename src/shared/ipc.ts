@@ -167,6 +167,8 @@ export interface ExportDocumentResult {
   /** 用户在另存为对话框中取消 */
   canceled?: boolean;
   error?: string;
+  /** 成功导出的目标文件绝对路径（渲染层成功提示用） */
+  path?: string;
 }
 
 /** 可保存的图片扩展名（小写、带点） */
@@ -191,6 +193,14 @@ export function isImagePath(filePath: string): boolean {
 /** 文件是否为图片（File.type 命中或扩展名命中） */
 export function isImageFile(file: { type?: string; name: string }): boolean {
   return (file.type ?? '').startsWith('image/') || isImagePath(file.name);
+}
+
+/** 导出产物扩展名（show-in-folder 白名单用） */
+export const EXPORT_EXTENSIONS = ['.pdf', '.html', '.docx', '.png'] as const;
+
+/** 路径是否为导出产物（任意混合路径段走白名单扩展名判定） */
+export function isExportPath(filePath: string): boolean {
+  return hasExtension(filePath, EXPORT_EXTENSIONS);
 }
 
 /** 从本地路径复制图片（paste/drop 从文件系统来） */
@@ -218,6 +228,30 @@ export interface ImageSaveResult {
   /** 保存后的绝对路径（渲染层据此生成 Markdown 引用） */
   savedPath?: string;
   error?: string;
+}
+
+/** 未保存文档首次保存时的图片迁移请求：把 userData/images 下的图片复制到
+ *  目标文档同目录 assets/（渲染层只收集文档引用的绝对路径，目录由主进程推导） */
+export interface ImageMigratePayload {
+  toDoc: string;
+  srcPaths: string[];
+}
+
+export interface ImageMigrateResult {
+  ok: boolean;
+  /** from = 原图绝对路径（正斜杠）；to = 新位置绝对路径（正斜杠） */
+  mapping: { from: string; to: string }[];
+  error?: string;
+}
+
+export function isImageMigratePayload(value: unknown): value is ImageMigratePayload {
+  if (typeof value !== 'object' || value === null) return false;
+  const { toDoc, srcPaths } = value as { toDoc?: unknown; srcPaths?: unknown };
+  return (
+    typeof toDoc === 'string' &&
+    Array.isArray(srcPaths) &&
+    srcPaths.every((p) => typeof p === 'string')
+  );
 }
 
 /** open-file-path 等文件载荷的类型守卫（替代裸断言） */

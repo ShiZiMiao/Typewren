@@ -167,7 +167,8 @@
   border-radius: 4px;
   padding: 1px 7px;
   cursor: pointer;
-  opacity: 0.55;
+  /* 默认全透明（不遮挡代码正文）；悬停代码块或键盘聚焦时显现 */
+  opacity: 0;
   transition: opacity 0.15s;
 }
 
@@ -785,23 +786,45 @@
 
 /* ---------- 脚注（gfm preset 原生节点，样式补全） ---------- */
 .ProseMirror sup[data-type='footnote_reference'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35em;
+  height: 1.35em;
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--accent-soft);
   font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: super;
   color: var(--accent);
   cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.ProseMirror sup[data-type='footnote_reference']:hover {
+  background: var(--accent);
+  color: #fff;
 }
 
 .ProseMirror dl[data-type='footnote_definition'] {
-  margin: 0.5em 0 0;
-  padding: 0.5em 1em;
+  margin: 0.6em 0 0;
+  padding: 0.55em 0.9em;
   font-size: 0.9em;
   color: var(--text-muted);
-  border-top: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--quote-bar);
+  border-radius: 6px;
+  background: var(--bg-soft);
 }
 
 .ProseMirror dl[data-type='footnote_definition'] dt {
   display: inline;
-  font-weight: bold;
+  font-weight: 600;
   margin-right: 0.5em;
+  color: var(--accent);
 }
 
 .ProseMirror dl[data-type='footnote_definition'] dd {
@@ -809,11 +832,19 @@
   margin: 0;
 }
 
+/* 脚注引用点击跳转后的短暂高亮（footnoteNav.ts 的 PM decoration） */
+.ProseMirror dl[data-type='footnote_definition'].footnote-flash {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  transition: background-color 0.25s ease;
+}
+
 /* ---------- 目录 [TOC] ---------- */
 .typewren-toc {
   margin: 1em 0;
   padding: 12px 16px;
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--bg-soft);
   cursor: pointer;
 }

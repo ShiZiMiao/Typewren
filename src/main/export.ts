@@ -19,6 +19,8 @@ import {
 
 import type { ExportDocumentPayload, ExportDocumentResult } from '../shared/ipc';
 import { isExportDocumentPayload } from '../shared/ipc';
+import { fromLocalImageUrl } from '../shared/imageUrl';
+import { readImageDataUrl } from './images';
 import { isTestMode } from './runMode';
 
 /* ============================================================
@@ -392,6 +394,39 @@ function embedKatexFonts(html: string): string {
   return result;
 }
 
+/** 导出 HTML 中的本地图片协议引用（渲染层 resolveExportImages 改写产物） */
+const LOCAL_IMG_SRC_RE = /(<img\b[^>]*?\bsrc=")(typewren-img:\/\/local\/[^"]*)(")/gi;
+
+/**
+ * 把导出页内本地图片（typewren-img://local/…）内嵌为 data URI，
+ * 使 HTML/PDF/PNG 完全自包含——导出的 HTML 拷到别的机器打开不再依赖
+ * 应用注册的自定义协议（此前只有 PDF/PNG 隐藏窗能用协议兜底，外部浏览器裂图）。
+ * 读取失败 / 超过体积上限的图片保留原引用（不阻断导出）。
+ * 外链（http/https/data 等）不匹配此正则，原样保留。
+ */
+export async function inlineLocalImages(html: string): Promise<string> {
+  const sources = new Set<string>();
+  for (const match of html.matchAll(LOCAL_IMG_SRC_RE)) {
+    if (match[2]) sources.add(match[2]);
+  }
+  if (sources.size === 0) return html;
+
+  const resolved = new Map<string, string>();
+  await Promise.all(
+    [...sources].map(async (src) => {
+      const filePath = fromLocalImageUrl(src);
+      if (!filePath) return;
+      const dataUrl = await readImageDataUrl(filePath);
+      if (dataUrl) resolved.set(src, dataUrl);
+    })
+  );
+  if (resolved.size === 0) return html;
+  return html.replace(LOCAL_IMG_SRC_RE, (whole, prefix: string, src: string, suffix: string) => {
+    const dataUrl = resolved.get(src);
+    return dataUrl ? `${prefix}${dataUrl}${suffix}` : whole;
+  });
+}
+
 /** 把完整 HTML 打印成 PDF：临时文件 → 隐藏窗口 → printToPDF → 写盘 */
 async function printHtmlToPdf(html: string, destPath: string): Promise<void> {
   const tempDir = await fsp.mkdtemp(join(app.getPath('temp'), 'typewren-export-'));
@@ -538,7 +573,7 @@ export function registerExportHandlers(): void {
           const buffer = await Packer.toBuffer(doc);
           await fsp.writeFile(destPath, buffer);
         } else {
-          const html = embedKatexFonts(payload.html);
+          const html = await inlineLocalImages(embedKatexFonts(payload.html));
           if (payload.kind === 'pdf') {
             await printHtmlToPdf(html, destPath);
           } else if (payload.kind === 'png') {
@@ -547,7 +582,7 @@ export function registerExportHandlers(): void {
             await fsp.writeFile(destPath, html, 'utf-8');
           }
         }
-        return { ok: true };
+        return { ok: true, path: destPath };
       } catch (error) {
         const labelMap: Record<ExportDocumentPayload['kind'], string> = {
           pdf: 'PDF',

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { isSafeLinkHref } from '../src/renderer/src/util/link';
 import { escapeHtml } from '../src/renderer/src/util/escape';
+import { findMatches } from '../src/renderer/src/ui/searchMatcher';
 
 /* ============================================================
  * 渲染层纯函数单测（util/link 白名单 / util/escape 转义）
@@ -51,5 +52,59 @@ test.describe('util/escape：escapeHtml', () => {
   test('& 先行转义（不产生二次替换）', () => {
     expect(escapeHtml('&lt;')).toBe('&amp;lt;');
     expect(escapeHtml("it's <b>&</b>")).toBe('it&#39;s &lt;b&gt;&amp;&lt;/b&gt;');
+  });
+});
+
+test.describe('ui/searchMatcher：搜索选项', () => {
+  test('默认大小写不敏感、非重叠', () => {
+    expect(findMatches('hello world hello', 'hello')).toEqual([
+      { start: 0, end: 5 },
+      { start: 12, end: 17 }
+    ]);
+    expect(findMatches('aaaa', 'aa')).toEqual([
+      { start: 0, end: 2 },
+      { start: 2, end: 4 }
+    ]);
+  });
+
+  test('区分大小写', () => {
+    expect(findMatches('Hello hello', 'hello', { caseSensitive: true })).toEqual([
+      { start: 6, end: 11 }
+    ]);
+    expect(findMatches('Hello hello', 'hello')).toHaveLength(2);
+  });
+
+  test('全词：英文边界', () => {
+    expect(findMatches('foo foobar barfoo foo', 'foo', { wholeWord: true })).toEqual([
+      { start: 0, end: 3 },
+      { start: 18, end: 21 }
+    ]);
+  });
+
+  test('全词：中文词组邻接汉字不误伤', () => {
+    expect(findMatches('我的文档和你的文档', '文档', { wholeWord: true })).toEqual([
+      { start: 2, end: 4 },
+      { start: 7, end: 9 }
+    ]);
+  });
+
+  test('正则：匹配与无效正则', () => {
+    expect(findMatches('a1 b22 c333', '\\d+', { regex: true })).toEqual([
+      { start: 1, end: 2 },
+      { start: 4, end: 6 },
+      { start: 8, end: 11 }
+    ]);
+    expect(findMatches('abc', '([', { regex: true })).toBeNull();
+    expect(findMatches('[x]', '\\[x\\]', { regex: true })).toEqual([{ start: 0, end: 3 }]);
+  });
+
+  test('正则零长匹配不死循环（空匹配跳过并推进）', () => {
+    expect(findMatches('abc', '^', { regex: true })).toEqual([]);
+    expect(findMatches('abc', 'b*', { regex: true })).toEqual([{ start: 1, end: 2 }]);
+    expect(findMatches('xyz', 'b*', { regex: true })).toEqual([]);
+  });
+
+  test('空关键词返回空数组', () => {
+    expect(findMatches('anything', '')).toEqual([]);
   });
 });

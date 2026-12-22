@@ -1,12 +1,22 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol } from 'electron';
 import { constants as fsConstants, promises as fsp } from 'node:fs';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative as relativePath,
+  resolve,
+  sep
+} from 'node:path';
 
 import { fromLocalImageUrl, IMAGE_URL_SCHEME } from '../shared/imageUrl';
 import type {
   AssetsCopyPayload,
   AssetsCopyResult,
   ImageDownloadPayload,
+  ImageMigratePayload,
+  ImageMigrateResult,
   ImageSaveFromDataPayload,
   ImageSaveFromPathPayload,
   ImageSaveResult
@@ -15,9 +25,11 @@ import {
   IMAGE_EXTENSIONS,
   isAssetsCopyPayload,
   isImageDownloadPayload,
+  isImageMigratePayload,
   isImagePath,
   isImageSaveFromDataPayload,
-  isImageSaveFromPathPayload
+  isImageSaveFromPathPayload,
+  isOpenablePath
 } from '../shared/ipc';
 import { isTestMode } from './runMode';
 
@@ -275,6 +287,30 @@ export function registerImageProtocol(): void {
   });
 }
 
+/**
+ * 图片文件 → data URL（混合复制 / 导出自包含图片共用）。
+ * 校验口径与 typewren-img 协议一致：绝对路径 + 受支持图片扩展名；上限同落盘。
+ * 任意非法/不存在/零字节/超限文件返回 null（调用方决定回退方式）。
+ */
+export async function readImageDataUrl(filePath: unknown): Promise<string | null> {
+  if (typeof filePath !== 'string' || !isAbsolute(filePath) || !isImagePath(filePath)) {
+    return null;
+  }
+  const absolute = resolve(filePath);
+  try {
+    const stat = await fsp.stat(absolute);
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_IMAGE_BYTES) return null;
+    const buffer = await fsp.readFile(absolute);
+    const dot = absolute.lastIndexOf('.');
+    const ext = dot >= 0 ? absolute.slice(dot).toLowerCase() : '';
+    const mime = IMAGE_MIME[ext];
+    if (!mime) return null;
+    return `data:${mime};base64,${buffer.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
 export function registerImageHandlers(): void {
   // ---------- 「插入图片」原生文件选择框（多选；仅受支持图片扩展名） ----------
   ipcMain.handle('dialog:open-image', async (event): Promise<string[]> => {
@@ -291,27 +327,8 @@ export function registerImageHandlers(): void {
   });
 
   // ---------- 图片文件 → data URL（混合选区复制把图片内嵌进剪贴板 HTML） ----------
-  // 校验口径与 typewren-img 协议一致：绝对路径 + 受支持图片扩展名；上限同落盘
-  ipcMain.handle(
-    'image:read-data-url',
-    async (_event, filePath: unknown): Promise<string | null> => {
-      if (typeof filePath !== 'string' || !isAbsolute(filePath) || !isImagePath(filePath)) {
-        return null;
-      }
-      const absolute = resolve(filePath);
-      try {
-        const stat = await fsp.stat(absolute);
-        if (!stat.isFile() || stat.size === 0 || stat.size > MAX_IMAGE_BYTES) return null;
-        const buffer = await fsp.readFile(absolute);
-        const dot = absolute.lastIndexOf('.');
-        const ext = dot >= 0 ? absolute.slice(dot).toLowerCase() : '';
-        const mime = IMAGE_MIME[ext];
-        if (!mime) return null;
-        return `data:${mime};base64,${buffer.toString('base64')}`;
-      } catch {
-        return null;
-      }
-    }
+  ipcMain.handle('image:read-data-url', async (_event, filePath: unknown): Promise<string | null> =>
+    readImageDataUrl(filePath)
   );
 
   // ---------- 本地文件 → assets 复制 ----------
@@ -498,6 +515,69 @@ export function registerImageHandlers(): void {
         return { ok: true, copied };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  );
+
+  // ---------- 未保存文档首次保存：userData/images → 目标文档 assets/ ----------
+  // 只允许迁移 userData/images 目录内的图片（渲染层不能借它复制任意路径）；
+  // 目标目录由 toDoc 推导（resolveDestDir），源文件只复制不删除（drafts/undo 安全）。
+  ipcMain.handle(
+    'images:migrate-unsaved',
+    async (_event, payload: ImageMigratePayload): Promise<ImageMigrateResult> => {
+      try {
+        if (!isImageMigratePayload(payload) || !isAbsolute(payload.toDoc)) {
+          return { ok: false, mapping: [], error: '无效的请求参数' };
+        }
+        if (!isOpenablePath(payload.toDoc)) {
+          return { ok: false, mapping: [], error: '目标不是可保存的文档路径' };
+        }
+        const baseDir = resolve(app.getPath('userData'), 'images');
+        const destDir = resolve(await resolveDestDir(payload.toDoc));
+        const mapping: { from: string; to: string }[] = [];
+        const seen = new Set<string>();
+        for (const raw of payload.srcPaths.slice(0, 500)) {
+          if (typeof raw !== 'string' || raw.length === 0) continue;
+          const absolute = resolve(raw);
+          const normalized = absolute.replace(/\\/g, '/');
+          if (seen.has(normalized)) continue;
+          seen.add(normalized);
+          if (!isImagePath(absolute)) continue;
+          // 目录越权校验：必须在 userData/images 子树内（win32 大小写不敏感）
+          const rel =
+            process.platform === 'win32'
+              ? relativePath(baseDir.toLowerCase(), absolute.toLowerCase())
+              : relativePath(baseDir, absolute);
+          if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) continue;
+          let stat;
+          try {
+            stat = await fsp.stat(absolute);
+          } catch {
+            continue;
+          }
+          if (!stat.isFile() || stat.size === 0 || stat.size > MAX_IMAGE_BYTES) continue;
+          const ext = absolute.slice(absolute.lastIndexOf('.')).toLowerCase();
+          // 目标同名文件已存在时用唯一名，绝不覆盖
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const name = attempt === 0 ? basename(absolute) : uniqueImageName(ext);
+            const dest = join(destDir, name);
+            try {
+              await fsp.copyFile(absolute, dest, fsConstants.COPYFILE_EXCL);
+              mapping.push({ from: normalized, to: dest.replace(/\\/g, '/') });
+              break;
+            } catch (error) {
+              const code = (error as NodeJS.ErrnoException).code;
+              if (code !== 'EEXIST') break;
+            }
+          }
+        }
+        return { ok: true, mapping };
+      } catch (error) {
+        return {
+          ok: false,
+          mapping: [],
+          error: error instanceof Error ? error.message : String(error)
+        };
       }
     }
   );

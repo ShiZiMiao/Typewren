@@ -133,8 +133,8 @@ export function writeSource(handle: AppHandle, text: string): Promise<void> {
 export interface DialogConfig {
   /** showSaveDialog 返回的文件路径；null = 模拟取消 */
   saveAs?: string | null;
-  /** showOpenDialog 返回的文件路径；null = 模拟取消 */
-  open?: string | null;
+  /** showOpenDialog 返回的文件路径（支持多选）；null = 模拟取消 */
+  open?: string | string[] | null;
   /** 关闭保护/放弃更改确认（按按钮组识别）：0=保存 1=不保存/放弃 2=取消 */
   discard?: 0 | 1 | 2;
   /** 其它通用确认框（dialog:confirm）返回的按钮下标，默认 0（第一按钮） */
@@ -164,8 +164,9 @@ export function installDialogStubs(handle: AppHandle, cfg: DialogConfig = {}): P
       return p ? { canceled: false, filePath: p } : { canceled: true };
     };
     e.showOpenDialog = async () => {
-      const p = g.__dlg.cfg.open as string | null;
-      return p ? { canceled: false, filePaths: [p] } : { canceled: true };
+      const p = g.__dlg.cfg.open as string | string[] | null;
+      if (!p) return { canceled: true };
+      return { canceled: false, filePaths: Array.isArray(p) ? p : [p] };
     };
     e.showMessageBoxSync = (...args: unknown[]) => pick(args);
     e.showMessageBox = async (...args: unknown[]) => ({ response: pick(args) });

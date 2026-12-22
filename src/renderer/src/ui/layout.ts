@@ -30,6 +30,7 @@ export interface AppLayout {
   wordCountEl: HTMLElement;
   cursorPosEl: HTMLElement;
   btnSourceToggle: HTMLButtonElement;
+  btnZoomReset: HTMLButtonElement;
   btnThemeToggle: HTMLButtonElement;
   searchBarContainer: HTMLElement;
 }
@@ -127,6 +128,7 @@ export function buildLayout(parent: HTMLElement): AppLayout {
 
   const btnSourceToggle = document.createElement('button');
   btnSourceToggle.type = 'button';
+  btnSourceToggle.id = 'btn-source-toggle';
   btnSourceToggle.title = '切换源代码 / 渲染视图 (Ctrl+/)';
   btnSourceToggle.textContent = '¶ 源码';
 
@@ -146,6 +148,12 @@ export function buildLayout(parent: HTMLElement): AppLayout {
   cursorPosEl.id = 'cursor-pos';
   cursorPosEl.textContent = '行 1，列 1';
 
+  const btnZoomReset = document.createElement('button');
+  btnZoomReset.type = 'button';
+  btnZoomReset.id = 'btn-zoom-reset';
+  btnZoomReset.title = '内容区缩放 100%（Ctrl+= 放大 / Ctrl+- 缩小）';
+  btnZoomReset.textContent = '100%';
+
   const btnThemeToggle = document.createElement('button');
   btnThemeToggle.type = 'button';
   // 稳定 id 供测试/自动化按 id 定位（按 title 文案定位会在文案调整时全断）
@@ -159,6 +167,7 @@ export function buildLayout(parent: HTMLElement): AppLayout {
     wordCountEl,
     spacer,
     cursorPosEl,
+    btnZoomReset,
     btnThemeToggle
   );
 
@@ -179,6 +188,7 @@ export function buildLayout(parent: HTMLElement): AppLayout {
     wordCountEl,
     cursorPosEl,
     btnSourceToggle,
+    btnZoomReset,
     btnThemeToggle,
     searchBarContainer
   };

@@ -199,23 +199,22 @@ export async function exportDocument(
   editor: Editor,
   source: ExportDocSource,
   kind: ExportKind
-): Promise<void> {
+): Promise<import('../../../shared/ipc').ExportDocumentResult> {
   const base = baseNameWithoutExtension(source.fileName);
   const suggestedName = `${base}.${kind}`;
 
   if (kind === 'docx') {
     const docxDoc = buildDocxDoc(editor, source.markdown);
-    await window.typewren.exportDocument({
+    return window.typewren.exportDocument({
       kind,
       html: '',
       suggestedName,
       docxBlocks: docxDoc.blocks
     });
-    return;
   }
 
   const html = await buildExportHtml(editor, source.markdown, base, source.docDir, source.theme);
-  await window.typewren.exportDocument({
+  return window.typewren.exportDocument({
     kind,
     html,
     suggestedName

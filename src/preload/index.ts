@@ -63,6 +63,8 @@ const api: TypewrenApi = {
 
   copyAssets: (payload) => ipcRenderer.invoke('assets:copy', payload),
 
+  migrateUnsavedImages: (payload) => ipcRenderer.invoke('images:migrate-unsaved', payload),
+
   setTitle: (title) => ipcRenderer.send('win:set-title', title),
 
   setNativeTheme: (theme) => ipcRenderer.send('theme:set-native', theme),
@@ -74,6 +76,15 @@ const api: TypewrenApi = {
   },
 
   setDirty: (dirty) => ipcRenderer.send('win:set-dirty', dirty),
+
+  isFullScreen: () => ipcRenderer.invoke('win:is-fullscreen'),
+
+  onFullScreenChanged: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, fullScreen: boolean): void =>
+      callback(Boolean(fullScreen));
+    ipcRenderer.on('fullscreen:changed', handler);
+    return () => ipcRenderer.off('fullscreen:changed', handler);
+  },
 
   setWindowPath: (path) => ipcRenderer.send('win:set-path', path),
 

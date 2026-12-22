@@ -37,3 +37,6 @@ Thumbs.db
 TESTING.md
 TODO.md
 ROADMAP.md
+
+# 人工验收临时产物（不提交；含测试夹具与备份）
+.acceptance/

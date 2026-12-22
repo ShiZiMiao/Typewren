@@ -7,8 +7,10 @@ import {
   deleteRow,
   deleteTable,
   addRowAfter,
-  addRowBefore
+  addRowBefore,
+  selectedRect
 } from '@milkdown/kit/prose/tables';
+import type { EditorState } from '@milkdown/kit/prose/state';
 import { $prose } from '@milkdown/kit/utils';
 
 /* ============================================================
@@ -28,11 +30,47 @@ interface ToolButtonDef {
   danger?: boolean;
 }
 
+/** 整列对齐：当前选区所在列（含表头）所有单元格同时设置 alignment */
+function setColumnAlignment(alignment: 'left' | 'center' | 'right') {
+  return (state: EditorState, dispatch: ((tr: EditorState['tr']) => void) | undefined): boolean => {
+    if (findTablePosInState(state) === null) return false;
+    const rect = selectedRect(state);
+    const cells = rect.map.cellsInRect({
+      left: rect.left,
+      top: 0,
+      right: rect.right,
+      bottom: rect.map.height
+    });
+    const tr = state.tr;
+    for (const cellPos of cells) {
+      const node = rect.table.nodeAt(cellPos);
+      if (!node) continue;
+      if (node.attrs.alignment === alignment) continue;
+      tr.setNodeMarkup(rect.tableStart + cellPos, null, { ...node.attrs, alignment });
+    }
+    if (tr.docChanged && dispatch) dispatch(tr);
+    return true;
+  };
+}
+
+function findTablePosInState(state: EditorState): number | null {
+  const $from = state.selection.$from;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name === 'table') return $from.before(depth);
+  }
+  return null;
+}
+
 const BUTTONS: (ToolButtonDef | 'sep')[] = [
   { label: '↑ 行', title: '在上方插入行', command: addRowBefore },
   { label: '↓ 行', title: '在下方插入行', command: addRowAfter },
   { label: '← 列', title: '在左侧插入列', command: addColumnBefore },
   { label: '→ 列', title: '在右侧插入列', command: addColumnAfter },
+  'sep',
+  { label: '左', title: '左对齐', command: setColumnAlignment('left') },
+  { label: '中', title: '居中对齐', command: setColumnAlignment('center') },
+  { label: '右', title: '右对齐', command: setColumnAlignment('right') },
   'sep',
   {
     label: '✂ 行',

@@ -544,3 +544,134 @@ test.describe('表格交互', () => {
     await expect(app.window.locator('.table-scroll-wrapper table')).toHaveCount(0);
   });
 });
+
+// ========== Tab / Enter / 对齐（0.8.5 交互修复） ==========
+
+test.describe('表格与列表键盘交互', () => {
+  test('列表项 Tab 缩进、Shift+Tab 提升（不再插入字面 \t）', async () => {
+    await loadContent(app, '- 甲\n- 乙\n');
+    await app.window.locator('.ProseMirror li').nth(1).click();
+    await app.window.waitForTimeout(150);
+    await app.window.keyboard.press('Tab');
+    await app.window.waitForTimeout(200);
+    // 乙成为嵌套在甲下的子列表项
+    expect(await app.window.locator('.ProseMirror li li').count()).toBe(1);
+    expect(await app.window.locator('.ProseMirror').textContent()).not.toContain('\t');
+    await app.window.keyboard.press('Shift+Tab');
+    await app.window.waitForTimeout(200);
+    expect(await app.window.locator('.ProseMirror li li').count()).toBe(0);
+    expect(await app.window.locator('.ProseMirror > ul > li').count()).toBe(2);
+  });
+
+  test('表格单元格 Tab 前进、末格自动加行、Shift+Tab 回退', async () => {
+    await loadContent(app, '| 一 | 二 |\n| --- | --- |\n| a | b |');
+    await app.window.locator('.ProseMirror td').first().click();
+    await app.window.waitForTimeout(150);
+    await app.window.keyboard.press('Tab');
+    await app.window.waitForTimeout(200);
+    // Tab 未插入字面制表符
+    expect(await app.window.locator('.ProseMirror table').textContent()).not.toContain('\t');
+    // 移到第 2 格（选区在 b 所在单元格内）
+    const inSecondCell = await app.window.evaluate(() => {
+      const sel = window.getSelection();
+      const el = sel?.anchorNode?.parentElement;
+      const cell = el?.closest('td, th');
+      return cell ? cell.textContent : null;
+    });
+    expect(inSecondCell).toBe('b');
+
+    // 从末格（b）再按 Tab → 追加新行
+    const rowsBefore = await app.window.locator('.table-scroll-wrapper table tr').count();
+    await app.window.keyboard.press('Tab');
+    await app.window.waitForTimeout(250);
+    expect(await app.window.locator('.table-scroll-wrapper table tr').count()).toBe(rowsBefore + 1);
+
+    // Shift+Tab 回退（不抛错、仍留在表格内）
+    await app.window.keyboard.press('Shift+Tab');
+    await app.window.waitForTimeout(200);
+    const stillInCell = await app.window.evaluate(() => {
+      const el = window.getSelection()?.anchorNode?.parentElement ?? null;
+      return !!el?.closest('td, th');
+    });
+    expect(stillInCell).toBe(true);
+  });
+
+  test('单元格内 Enter 插入 <br> 换行不离开表格，Ctrl+Enter 退出表格', async () => {
+    await loadContent(app, '| 一 | 二 |\n| --- | --- |\n| a | b |');
+    await app.window.locator('.ProseMirror td').first().click();
+    await app.window.waitForTimeout(150);
+    await app.window.keyboard.type('甲');
+    await app.window.keyboard.press('Enter');
+    await app.window.keyboard.type('乙');
+    await app.window.waitForTimeout(250);
+
+    const cellHtml = await app.window.evaluate(
+      () => document.querySelector('.ProseMirror td')?.innerHTML ?? ''
+    );
+    expect(cellHtml).toContain('甲');
+    expect(cellHtml).toContain('乙');
+    expect(cellHtml).toContain('<br');
+    // 光标仍在表格内
+    const caretInCell = await app.window.evaluate(() => {
+      const el = window.getSelection()?.anchorNode?.parentElement ?? null;
+      return !!el?.closest('td, th');
+    });
+    expect(caretInCell).toBe(true);
+
+    // 保存往返：源码模式应出现 <br>，重开后仍是单元格内换行
+    await sendCommand(app, 'view:source');
+    await app.window.waitForTimeout(200);
+    const source = (await app.window.locator('#source-textarea').textContent()) ?? '';
+    expect(source).toContain('<br>');
+    await sendCommand(app, 'view:source');
+    await app.window.waitForTimeout(250);
+    expect(await app.window.locator('.ProseMirror td br').count()).toBeGreaterThanOrEqual(1);
+
+    // Ctrl+Enter 退出表格：光标落到表格下方的新段落
+    await app.window.locator('.ProseMirror td').first().click();
+    await app.window.waitForTimeout(150);
+    await app.window.keyboard.press('Control+Enter');
+    await app.window.waitForTimeout(250);
+    const afterExit = await app.window.evaluate(() => {
+      const sel = window.getSelection();
+      const node = sel?.anchorNode ?? null;
+      const el = node instanceof Element ? node : (node?.parentElement ?? null);
+      const p = el?.closest('p') ?? null;
+      return {
+        inCell: !!el?.closest('td, th'),
+        inParagraph: !!p,
+        afterTable: !!(
+          p &&
+          document.querySelector('.table-scroll-wrapper')?.compareDocumentPosition(p) ===
+            Node.DOCUMENT_POSITION_FOLLOWING
+        )
+      };
+    });
+    expect(afterExit.inCell).toBe(false);
+    expect(afterExit.inParagraph).toBe(true);
+    expect(afterExit.afterTable).toBe(true);
+  });
+
+  test('工具条对齐按钮：整列（含表头）设置对齐并序列化为 :-:', async () => {
+    await loadContent(app, '| 一 | 二 |\n| --- | --- |\n| a | b |');
+    await app.window.locator('.ProseMirror td').first().click();
+    await app.window.waitForTimeout(250);
+
+    const toolbar = app.window.locator('#typewren-table-tools');
+    await expect(toolbar).toHaveClass(/visible/, { timeout: 5000 });
+    await clickToolButton('居中对齐');
+
+    const firstColStyles = await app.window.evaluate(() =>
+      [...document.querySelectorAll('.ProseMirror table tr')].map(
+        (tr) => (tr.querySelector('th, td') as HTMLElement | null)?.getAttribute('style') ?? ''
+      )
+    );
+    expect(firstColStyles.every((s) => s.includes('center'))).toBe(true);
+
+    await sendCommand(app, 'view:source');
+    await app.window.waitForTimeout(200);
+    const source = (await app.window.locator('#source-textarea').textContent()) ?? '';
+    expect(source).toContain(':-:');
+    await sendCommand(app, 'view:source');
+  });
+});

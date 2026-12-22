@@ -150,24 +150,157 @@ function scrollSourceCaretIntoView(
   }
 }
 
-/** 退出源码模式时记录的锚点（光标行文本 + 行号比例） */
+/** 退出源码模式时记录的锚点（光标行文本 + 行号比例）。
+ *  fromViewport：源码光标已滚出视口（用户只是在源码里滚动阅读）时，
+ *  锚点取自源码视口顶部可见行，而非光标所在行——切回渲染后停在正在读的位置。 */
 export interface SourceExitAnchor {
   lineText: string;
   lineIndex: number;
   lineCount: number;
+  fromViewport?: boolean;
 }
 
-/** 进入源码模式时捕获的渲染侧锚点（光标所在块） */
+/** 进入源码模式时捕获的渲染侧锚点（光标所在块；光标滚出视口时取视口顶部块） */
 export interface EditorAnchor {
   /** 光标所在 textblock 的纯文本（depth-0 选区无 textblock 祖先时为空串） */
   blockText: string;
   /** 光标所在顶层块序号 / 块总数（比例兜底） */
   blockIndex: number;
   blockCount: number;
+  /** true = 锚点取自视口顶部块（光标不在视口内），而非光标所在块 */
+  fromViewport?: boolean;
 }
 
-/** 从 PM 编辑器捕获当前光标锚点 */
+/** 源码视口顶部判定阈值（屏幕像素，行顶 <= 阈值视为在视口顶部之上） */
+const SOURCE_TOP_THRESHOLD_PX = 4;
+
+/** 源码文本中某个字符偏移处的行盒顶边（相对源码容器顶边，屏幕像素）；取不到返回 null */
+function sourceLineTop(el: HTMLElement, lines: SourceLine[], lineIndex: number): number | null {
+  const line = lines[lineIndex];
+  if (!line) return null;
+  const offset = line.start;
+  const elTop = el.getBoundingClientRect().top;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let acc = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    const len = node.data.length;
+    if (offset >= acc && offset < acc + len) {
+      const localOff = offset - acc;
+      const range = document.createRange();
+      // 取该行首字符所在行盒；行首为换行符（空行）时也按行盒算
+      range.setStart(node, localOff);
+      range.setEnd(node, Math.min(localOff + 1, len));
+      const rect = range.getBoundingClientRect();
+      if (rect.height === 0 && rect.width === 0 && rect.top === 0) return null;
+      return rect.top - elTop;
+    }
+    acc += len;
+  }
+  return null;
+}
+
+/** 源码视口顶部第一行的行号（二分查找行盒位置；无滚动返回 0） */
+function topVisibleSourceLine(el: HTMLElement, lines: SourceLine[]): number {
+  if (el.scrollTop <= 0 || lines.length === 0) return 0;
+  let lo = 0;
+  let hi = lines.length - 1;
+  let best = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const top = sourceLineTop(el, lines, mid);
+    if (top === null) {
+      // 取不到行盒（极端布局）：向左收窄
+      hi = mid - 1;
+      continue;
+    }
+    if (top <= SOURCE_TOP_THRESHOLD_PX) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+/**
+ * 退出源码模式时捕获锚点：
+ * - 源码光标在视口内 → 沿用光标行锚点（原有行为，光标在哪儿就回哪儿）；
+ * - 光标已滚出视口（用户在源码里向后滚动阅读）→ 取视口顶部可见行，
+ *   否则切回渲染会跳回早已滚过去的光标行（"看了第三章，源码滚到后面再切回
+ *   还是第三章"）。
+ */
+export function captureSourceExitAnchor(
+  sourceEl: HTMLElement,
+  text: string,
+  caret: number
+): SourceExitAnchor {
+  const lines = sourceLines(text);
+  const lineCount = lines.length;
+
+  let caretVisible = true;
+  const selection = window.getSelection();
+  if (selection && selection.rangeCount > 0) {
+    const rangeRect = selection.getRangeAt(0).getBoundingClientRect();
+    const elRect = sourceEl.getBoundingClientRect();
+    if (rangeRect.height > 0 || rangeRect.width > 0) {
+      caretVisible = rangeRect.bottom > elRect.top + 1 && rangeRect.top < elRect.bottom - 1;
+    }
+  }
+  if (caretVisible) {
+    const idx = lineAt(lines, caret);
+    return {
+      lineText: lines[idx]?.content ?? '',
+      lineIndex: idx,
+      lineCount
+    };
+  }
+
+  // 视口顶部可见行（二分找行盒）：空行/分隔行向下找到下一条可见内容行
+  let topLineIndex = topVisibleSourceLine(sourceEl, lines);
+  while (
+    topLineIndex < lines.length - 1 &&
+    (lines[topLineIndex]?.content ?? '').trim().length === 0
+  ) {
+    topLineIndex++;
+  }
+  return {
+    lineText: lines[topLineIndex]?.content ?? '',
+    lineIndex: topLineIndex,
+    lineCount,
+    fromViewport: true
+  };
+}
+
+/** 从 PM 编辑器捕获当前锚点：光标在视口内用光标块；光标已滚出视口则取
+ *  视口顶部第一个可见块（用户滚动阅读时切源码，应停在正在读的位置）。 */
 export function captureEditorAnchor(editor: Editor): EditorAnchor {
+  const container = editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const host = view.dom.closest('#editor-container');
+    return host instanceof HTMLElement ? host : null;
+  });
+
+  if (container) {
+    let caretVisible = true;
+    try {
+      caretVisible = editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const coords = view.coordsAtPos(view.state.selection.from);
+        const rect = container.getBoundingClientRect();
+        return coords.bottom > rect.top + 1 && coords.top < rect.bottom - 1;
+      });
+    } catch {
+      // 取不到光标坐标（极端选区）：退回光标锚点路径
+      caretVisible = true;
+    }
+    if (!caretVisible) {
+      const topAnchor = captureTopVisibleBlockAnchor(editor, container);
+      if (topAnchor) return topAnchor;
+    }
+  }
+
   const state = editor.action((ctx) => ctx.get(editorViewCtx).state);
   const $from = state.selection.$from;
 
@@ -194,78 +327,155 @@ export function captureEditorAnchor(editor: Editor): EditorAnchor {
   };
 }
 
+/** 视口顶部第一个可见的顶层块（与 doc 子节点一一对应：PM 顶层 DOM 子元素即块） */
+function captureTopVisibleBlockAnchor(editor: Editor, container: HTMLElement): EditorAnchor | null {
+  const containerTop = container.getBoundingClientRect().top;
+  return editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const state = view.state;
+    let result: EditorAnchor | null = null;
+    state.doc.forEach((node, offset, index) => {
+      if (result) return;
+      const dom = view.nodeDOM(offset);
+      if (!(dom instanceof HTMLElement)) return;
+      const rect = dom.getBoundingClientRect();
+      if (rect.height === 0) return;
+      if (rect.bottom > containerTop + 0.5) {
+        result = {
+          blockText: node.textContent,
+          blockIndex: index,
+          blockCount: state.doc.childCount,
+          fromViewport: true
+        };
+      }
+    });
+    return result;
+  });
+}
+
 /** 渲染锚点 → 源码文本中的字符偏移（匹配失败用比例兜底） */
 export function anchorToSourceCaret(text: string, anchor: EditorAnchor): number {
   const lines = sourceLines(text);
   if (anchor.blockCount === 0) return 0;
 
-  // 1) 行文本匹配：光标块首行剥离标记后的片段，找包含它的源码行
+  // 1) 行文本打分匹配（与 placeEditorCursor 对称）：
+  //    相等 > 包含 > 被包含（长针时）；同分取最接近块序号比例的行。
+  //    不能"取第一个包含命中的行"——短标题（如「第6章」）会被后续段落
+  //    「第6章第1段…」抢先命中，结果总是跳去第一次出现处（或退到比例兜底）。
   const needle = stripMarkup(anchor.blockText.slice(0, 32));
-  if (needle.length >= 4) {
+  const expectedRatio = anchor.blockIndex / anchor.blockCount;
+  if (needle.length >= 2) {
+    let bestScore = 0;
+    let bestDist = Infinity;
+    let bestIdx = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (!stripMarkup(lines[i].content)) continue;
-      if (stripMarkup(lines[i].content).includes(needle)) {
-        // 行内落点：优先锚点原样出现的位置，否则行首
-        const rawHit = lines[i].content.indexOf(anchor.blockText.trim().slice(0, 12));
-        return lines[i].start + (rawHit >= 0 ? rawHit : 0);
+      const stripped = stripMarkup(lines[i].content);
+      if (!stripped) continue;
+      let score = 0;
+      if (stripped === needle) score = 3;
+      else if (stripped.includes(needle)) score = 2;
+      else if (needle.length >= 4 && needle.includes(stripped)) score = 1;
+      if (score === 0) continue;
+      const dist = Math.abs(i / Math.max(1, lines.length - 1) - expectedRatio);
+      if (score > bestScore || (score === bestScore && dist < bestDist)) {
+        bestScore = score;
+        bestDist = dist;
+        bestIdx = i;
       }
+    }
+    if (bestIdx >= 0) {
+      // 行内落点：优先锚点原样出现的位置，否则行首
+      const rawHit = lines[bestIdx].content.indexOf(anchor.blockText.trim().slice(0, 12));
+      return lines[bestIdx].start + (rawHit >= 0 ? rawHit : 0);
     }
   }
 
   // 2) 比例兜底：块序号 → 行号
-  const ratio = anchor.blockIndex / anchor.blockCount;
-  const lineIdx = Math.min(lines.length - 1, Math.round(ratio * (lines.length - 1)));
+  const lineIdx = Math.min(lines.length - 1, Math.round(expectedRatio * (lines.length - 1)));
   return lines[lineIdx].start;
 }
 
 /**
  * 源码锚点 → 渲染侧光标：按文本匹配 textblock，
- * 优先级 相等 > 包含 > 行比例兜底；dispatch selection 并滚动到可见。
+ * 优先级 相等 > 包含 > 行比例兜底；同分时取最接近锚点比例的位置。
+ * fromViewport 锚点（源码里滚动阅读后切回）把目标块滚到编辑区顶部对齐，
+ * 光标随之落在那；否则沿用 scrollIntoView（把光标带回视口）。
  */
 export function placeEditorCursor(editor: Editor, anchor: SourceExitAnchor): void {
   const view = editor.action((ctx) => ctx.get(editorViewCtx));
   const { state } = view;
   const needle = stripMarkup(anchor.lineText);
+  const expectedRatio = anchor.lineCount > 0 ? anchor.lineIndex / anchor.lineCount : 0;
 
   interface Candidate {
     pos: number;
     inner: number;
     score: number;
+    order: number;
   }
   let best: Candidate | null = null;
   const textblockPos: number[] = [];
+  let textblockIndex = 0;
 
   state.doc.descendants((node: ProseNode, pos: number) => {
     if (!node.isTextblock) return;
     textblockPos.push(pos + 1);
+    const order = textblockIndex++;
     const text = stripMarkup(node.textContent);
     if (!text || !needle) return;
     let score = 0;
     if (text === needle) score = 3;
     else if (text.includes(needle)) score = 2;
     else if (needle.length >= 4 && needle.includes(text)) score = 1;
-    if (score > 0 && (best === null || score > best.score)) {
+    if (score > 0) {
       // 行内落点：在**原始 textContent** 上找 needle 的字符偏移——text 是剥离
       // 标记后的副本，其 indexOf 是"剥离坐标"，块内含被剥掉的语法壳时整体错位
       // （旧实现把剥离索引当原始偏移用）。needle 只存在于剥离视图时落块首。
       const inner = node.textContent.indexOf(needle);
-      best = { pos: pos + 1, inner: inner >= 0 ? inner : 0, score };
+      const candidate: Candidate = { pos: pos + 1, inner: inner >= 0 ? inner : 0, score, order };
+      if (
+        best === null ||
+        candidate.score > best.score ||
+        (candidate.score === best.score &&
+          Math.abs(order / Math.max(1, textblockPos.length - 1) - expectedRatio) <
+            Math.abs(best.order / Math.max(1, textblockPos.length - 1) - expectedRatio))
+      ) {
+        best = candidate;
+      }
     }
   });
 
   if (best === null) {
     // 编辑造成失配：按行级比例选 textblock（保证总有落点）
     if (textblockPos.length === 0) return;
-    const ratio = anchor.lineCount > 0 ? anchor.lineIndex / anchor.lineCount : 0;
-    const idx = Math.min(textblockPos.length - 1, Math.round(ratio * (textblockPos.length - 1)));
-    best = { pos: textblockPos[idx], inner: 0, score: 0 };
+    const idx = Math.min(
+      textblockPos.length - 1,
+      Math.round(expectedRatio * (textblockPos.length - 1))
+    );
+    best = { pos: textblockPos[idx], inner: 0, score: 0, order: idx };
   }
 
   // pos 是 textblock 内容起点；inner 不得超过块内长度（= content.size），
   // TextSelection.create 会对越界落点就近收敛
   const maxInner = state.doc.resolve(best.pos).parent.content.size;
   const sel = TextSelection.create(state.doc, best.pos + Math.min(best.inner, maxInner));
-  view.dispatch(state.tr.setSelection(sel).scrollIntoView());
-  // 切回渲染后把焦点还给编辑器（PM 只在聚焦时同步 DOM 选区/光标）
+  if (!anchor.fromViewport) {
+    view.dispatch(state.tr.setSelection(sel).scrollIntoView());
+    // 切回渲染后把焦点还给编辑器（PM 只在聚焦时同步 DOM 选区/光标）
+    view.focus();
+    return;
+  }
+
+  // 视口锚点：把目标块对齐到编辑区顶部（与渲染→源码的顶部对齐一致），
+  // 且不再走 scrollIntoView（它只会最小滚动把光标露出来，不是停在阅读位置）
+  view.dispatch(state.tr.setSelection(sel));
+  const targetDom = view.nodeDOM(best.pos - 1);
+  const container = view.dom.closest('#editor-container');
+  if (targetDom instanceof HTMLElement && container instanceof HTMLElement) {
+    const rect = targetDom.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const delta = screenPxToLocal(container, rect.top - containerRect.top);
+    container.scrollTop = Math.max(0, container.scrollTop + delta);
+  }
   view.focus();
 }

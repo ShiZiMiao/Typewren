@@ -21,6 +21,25 @@ import {
 
 let zoomPercent = ZOOM_PERCENT_DEFAULT;
 
+/** 状态栏缩放指示器（initZoomIndicator 绑定；applyZoomAction 唯一收口同步） */
+let zoomIndicatorEl: HTMLElement | null = null;
+
+function renderZoomIndicator(): void {
+  if (!zoomIndicatorEl) return;
+  zoomIndicatorEl.textContent = `${zoomPercent}%`;
+  zoomIndicatorEl.title =
+    zoomPercent === ZOOM_PERCENT_DEFAULT
+      ? '内容区缩放 100%（Ctrl+= 放大 / Ctrl+- 缩小）'
+      : `内容区缩放 ${zoomPercent}%（点击重置为 100%）`;
+}
+
+/** 绑定状态栏缩放百分比按钮：点击重置为 100% */
+export function initZoomIndicator(el: HTMLElement): void {
+  zoomIndicatorEl = el;
+  el.addEventListener('click', () => applyZoomAction('reset'));
+  renderZoomIndicator();
+}
+
 /** elementZoom 计算值缓存：getComputedStyle('zoom') 是强制样式解析，滚动定位
  * 热路径（positionSync/outlinePanel/searchBar/writingModes）每次调用都读太贵。
  * zoom 只经 applyZoomAction 改变（唯一收口），改后 invalidateZoomCache()——
@@ -62,6 +81,7 @@ export function applyZoomAction(action: ZoomAction): void {
   zoomPercent = clampZoomPercent(base + delta);
   document.documentElement.style.setProperty('--content-zoom', String(zoomPercent / 100));
   invalidateZoomCache();
+  renderZoomIndicator();
 }
 
 /** 滚轮一步的累计阈值（像素）：普通滚轮一格约 100 直接步进，高分辨率触控板/捏合手势的

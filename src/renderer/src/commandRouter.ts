@@ -29,6 +29,7 @@ import type { SpellcheckController } from '@/ui/spellcheck';
 import type { AutoPairsController } from '@/editor/autoPairs';
 import type { BackgroundSettingsController } from '@/ui/backgroundSettings';
 import type { SettingsDialog } from '@/ui/settingsDialog';
+import { showExportToast } from '@/ui/exportToast';
 
 /* ============================================================
  * 命令路由：主进程菜单 / 快捷键命令 (cmd 通道) → 编辑器与 UI 操作
@@ -85,9 +86,14 @@ export function registerCommandRouter(deps: CommandRouterDeps): void {
   /** 导出链按需动态加载：hljs common / docx 库 / 内联 CSS 等重依赖不进首包
    * （mermaid 懒加载同款手法，见 mermaid.ts loadMermaid） */
   const runExport = (label: string, kind: 'pdf' | 'html' | 'docx' | 'png'): void => {
+    const kindLabel = { pdf: 'PDF', html: 'HTML', docx: 'Word 文档', png: 'PNG 图片' }[kind];
     guard(
       label,
-      import('@/editor/exportDocument').then((m) => m.exportDocument(editor, exportSource(), kind))
+      import('@/editor/exportDocument')
+        .then((m) => m.exportDocument(editor, exportSource(), kind))
+        .then((result) => {
+          if (result && result.ok) showExportToast(kindLabel, result.path ?? '');
+        })
     );
   };
 

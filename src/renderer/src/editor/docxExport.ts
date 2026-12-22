@@ -109,8 +109,8 @@ function extractRuns(node: ProseNode): DocxText[] {
       const alt = String(child.attrs.alt ?? '');
       const src = String(child.attrs.src ?? '');
       runs.push({ text: `![${alt}](${src})` });
-    } else if (child.type.name === 'hardbreak') {
-      // 硬换行：break run，主进程 runOf 输出真 <w:br/>。
+    } else if (child.type.name === 'hardbreak' || child.type.name === 'cell_break') {
+      // 硬换行 / 表格单元格内换行：break run，主进程 runOf 输出真 <w:br/>。
       // 节点名是 hardbreak 不是 hard_break（preset-commonmark 的 schema 名）——
       // 曾拼错让整条分支是死代码，硬换行前后文本在 Word 里直接粘连
       runs.push({ text: '', break: true });

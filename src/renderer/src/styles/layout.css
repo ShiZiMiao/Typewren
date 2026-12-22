@@ -7,6 +7,19 @@
   overflow: hidden;
 }
 
+/* 全屏写作模式（F11）：隐藏标题栏 / 菜单栏 / 状态栏，编辑区铺满整屏 */
+#app-root.zen-mode {
+  --titlebar-height: 0px;
+  --menubar-height: 0px;
+  --statusbar-height: 0px;
+}
+
+#app-root.zen-mode #titlebar,
+#app-root.zen-mode #menubar,
+#app-root.zen-mode #status-bar {
+  display: none;
+}
+
 #app {
   display: flex;
   margin-top: calc(var(--titlebar-height) + var(--menubar-height));
@@ -28,9 +41,10 @@
   padding-right: 152px;
   background: var(--titlebar-bg);
   color: var(--titlebar-text);
-  font-size: 12.5px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   user-select: none;
   -webkit-app-region: drag;
   z-index: 100;
@@ -57,8 +71,9 @@
   right: 0;
   height: var(--menubar-height);
   display: flex;
-  align-items: stretch;
-  padding: 0 4px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
   background: var(--menubar-bg);
   border-bottom: 1px solid var(--border);
   user-select: none;
@@ -66,18 +81,29 @@
 }
 
 .menubar-item {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
   border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--text-muted);
   font-size: 13px;
-  padding: 0 10px;
+  padding: 0 9px;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: 5px;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
-.menubar-item:hover,
-.menubar-item.open {
+.menubar-item:hover {
   background: var(--menubar-hover);
+  color: var(--text);
+}
+
+.menubar-item.open {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 :root {
@@ -105,10 +131,14 @@
   pointer-events: none;
 }
 
-/* 卡片 tab（文件 / 大纲，Typora 式） */
+/* 卡片 tab（文件 / 大纲，Typora 式）：分段胶囊 */
 .side-tabs {
   display: flex;
-  border-bottom: 1px solid var(--border);
+  gap: 2px;
+  margin: 8px 8px 4px;
+  padding: 3px;
+  background: var(--bg-hover);
+  border-radius: 8px;
   flex-shrink: 0;
 }
 
@@ -116,31 +146,32 @@
   flex: 1;
   border: none;
   background: transparent;
-  padding: 9px 0 7px;
-  font-size: 13px;
+  padding: 5px 0;
+  font-size: 12.5px;
   color: var(--text-muted);
   cursor: pointer;
-  border-bottom: 2px solid transparent;
+  border-radius: 6px;
   transition:
     color 0.12s ease,
-    border-color 0.12s ease;
+    background-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
 .side-tab:hover {
   color: var(--text);
-  background: var(--bg-hover);
 }
 
 .side-tab.active {
   color: var(--accent);
   font-weight: 600;
-  border-bottom-color: var(--accent);
+  background: var(--bg);
+  box-shadow: var(--shadow-sm);
 }
 
 #outline-tree {
   flex: 1;
   overflow-y: auto;
-  padding: 0 6px 16px 10px;
+  padding: 6px 8px 16px;
 }
 
 .outline-empty {
@@ -161,8 +192,12 @@
   cursor: pointer;
   font-size: 13px;
   line-height: 1.45;
-  padding: 4px 8px;
-  border-radius: 5px;
+  margin: 1px 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
   /* 长标题换行展示（Typora 式），不再截断省略——
      悬挂缩进由各级 padding-left 天然承担（续行对齐缩进边） */
   white-space: normal;
@@ -350,8 +385,8 @@
   height: var(--statusbar-height);
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 10px;
+  gap: 10px;
+  padding: 0 12px;
   background: var(--bg-soft);
   border-top: 1px solid var(--border);
   font-size: 12px;
@@ -373,13 +408,25 @@
   color: var(--text-muted);
   font-size: 12px;
   padding: 3px 8px;
-  border-radius: 5px;
+  border-radius: 6px;
   cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 #status-bar button:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+#status-bar button.active {
+  color: var(--accent);
+}
+
+#word-count {
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 #cursor-pos {
@@ -388,11 +435,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+#btn-zoom-reset {
+  min-width: 46px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 状态栏右侧按钮组（缩放 / 主题）用细竖线与左侧信息隔开 */
+#btn-zoom-reset::before {
+  content: '';
+  width: 1px;
+  height: 12px;
+  margin-right: 6px;
+  background: var(--border);
+  margin-left: -8px;
+}
+
 /* ---------- 文件树面板内容（容器由侧边栏承载） ---------- */
 #filetree-items {
   flex: 1;
   overflow-y: auto;
-  padding: 0 8px 12px;
+  padding: 6px 8px 12px;
 }
 
 #filetree-items .filetree-empty {
@@ -402,24 +465,30 @@
 }
 
 #filetree-items .filetree-nav {
-  display: block;
-  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
   text-align: left;
   border: none;
   background: none;
-  padding: 4px 6px;
+  padding: 4px 8px;
   font-size: 12px;
   color: var(--text-muted);
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 #filetree-items .filetree-nav:hover {
   background: var(--bg-hover);
+  color: var(--text);
 }
 
 #filetree-items .filetree-crumb {
-  padding: 4px 6px 2px;
+  padding: 6px 8px 4px;
   font-size: 11px;
   color: var(--text-faint);
   overflow: hidden;
@@ -428,19 +497,40 @@
 }
 
 #filetree-items .filetree-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   width: 100%;
   text-align: left;
   border: none;
   background: none;
-  padding: 4px 6px;
+  padding: 5px 8px;
   font-size: 13px;
   color: var(--text);
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
+  overflow: hidden;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+#filetree-items .filetree-item .filetree-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+#filetree-items .filetree-item .filetree-icon.dir {
+  color: var(--accent);
+}
+
+#filetree-items .filetree-item .filetree-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 #filetree-items .filetree-item:hover {
@@ -448,6 +538,7 @@
 }
 
 #filetree-items .filetree-item.current {
+  background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
 }

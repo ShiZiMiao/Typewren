@@ -45,7 +45,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--overlay);
   z-index: 1000;
   opacity: 0;
   pointer-events: none;
@@ -62,15 +62,15 @@
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 420px;
+  width: 440px;
   max-height: 80vh;
   overflow-y: auto;
-  background: var(--bg-soft);
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
   z-index: 1001;
-  padding: 20px;
+  padding: 22px 22px 20px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease;
@@ -82,7 +82,7 @@
 }
 
 .bg-settings-title {
-  margin: 0 0 20px 0;
+  margin: 0 0 18px 0;
   font-size: 16px;
   font-weight: 600;
   color: var(--text);
@@ -103,6 +103,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .bg-settings-close:hover {
@@ -116,10 +119,10 @@
 
 .bg-settings-label {
   display: block;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--text);
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 
 /* 显示区域一行：左侧说明，右侧缩放倍数指示 */
@@ -150,17 +153,21 @@
 .bg-settings-url-input {
   flex: 1;
   height: 32px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
   padding: 0 10px;
   font-size: 13px;
   background: var(--bg);
   color: var(--text);
   outline: none;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
 .bg-settings-url-input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .bg-settings-file-btn,
@@ -168,12 +175,16 @@
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--bg);
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .bg-settings-file-btn:hover,
@@ -200,6 +211,7 @@
   background: var(--accent);
   border-radius: 50%;
   cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
 .bg-settings-slider::-moz-range-thumb {
@@ -220,12 +232,15 @@
   flex: 1;
   height: 32px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--bg);
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .bg-settings-size-btn:hover {
@@ -245,7 +260,7 @@
   height: 170px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--bg);
   user-select: none;
 }

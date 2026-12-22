@@ -4,6 +4,14 @@ import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 
 import type { TypewrenApi } from '../../../shared/typewren-api';
 import { getMarkdown, setMarkdown } from '../editor/actions';
+import { decodeImageRef } from '../editor/imageView';
+import {
+  buildImageRefLookup,
+  collectAbsoluteImageRefs,
+  imageRefKey,
+  rewriteDocImageSrcs,
+  rewriteImageRefsInMarkdown
+} from '../editor/imageRefRewrite';
 
 /* ============================================================
  * 文件服务：新建 / 打开 / 保存 / 另存为 + 脏状态与窗口标题管理
@@ -92,6 +100,10 @@ export class FileService {
 
   /** 文档被程序化整体替换后回调（供源码视图刷新自身内容） */
   onContentReplaced: (() => void) | null = null;
+
+  /** 首次保存后图片引用被改写（未保存图片迁移到 assets）时回调——
+   *  源码模式据此同步 textarea 全文（渲染模式由本类直接派发事务）。 */
+  onSavedContentRewritten: ((content: string) => void) | null = null;
 
   /** 标题变化回调（供自绘标题栏同步显示） */
   onTitleChange: ((title: string) => void) | null = null;
@@ -434,17 +446,50 @@ export class FileService {
     });
     if (!result) return 'canceled';
 
+    // 未保存文档首次保存：userData/images 下被引用的图片迁入目标文档 assets/
+    // 并改写 Markdown 引用为 ./assets/…（复制而非移动，草稿/撤销安全）。
+    // 渲染模式同步改编辑器 image 节点 src；基线用捕获时刻 doc 的同样变换，
+    // 保持"保存间隙键入仍脏"的成对基线语义。
+    let finalContent = content;
+    let baselineDoc = doc;
+    if (!previousPath) {
+      const refs = collectAbsoluteImageRefs(content);
+      if (refs.length > 0) {
+        const migration = await this.api
+          .migrateUnsavedImages({ toDoc: result.path, srcPaths: refs })
+          .catch(() => null);
+        if (migration?.ok && migration.mapping.length > 0) {
+          const ci = this.api.platform === 'win32';
+          const lookup = buildImageRefLookup(migration.mapping, ci);
+          const rewritten = rewriteImageRefsInMarkdown(content, lookup, ci);
+          const rewrittenImmutable = doc ? rewriteDocImageSrcs(doc, lookup, ci) : null;
+          if (rewritten !== content) {
+            const written = await this.api.writeFile({ path: result.path, content: rewritten });
+            if (written) {
+              finalContent = rewritten;
+              baselineDoc = rewrittenImmutable;
+              if (this.sourceAccessor) {
+                this.onSavedContentRewritten?.(rewritten);
+              } else {
+                this.applyImageSrcRewriteInEditor(lookup, ci);
+              }
+            }
+          }
+        }
+      }
+    }
+
     this.filePath = result.path;
-    this.originalMarkdown = content;
+    this.originalMarkdown = finalContent;
     this.onPathChanged?.();
-    this.snapshot(content, doc);
+    this.snapshot(finalContent, baselineDoc);
 
     // 另存为到新位置且文档引用 ./assets/：附件留在原地会断链，提示迁移
     if (
       !this.api.testMode &&
       previousPath &&
       previousPath !== result.path &&
-      refsLocalAssets(content)
+      refsLocalAssets(finalContent)
     ) {
       const choice = await this.api.confirmDialog({
         message: '是否同时复制附件文件夹（assets）到新位置？',
@@ -463,6 +508,31 @@ export class FileService {
       }
     }
     return 'saved';
+  }
+
+  /** 渲染模式：把当前编辑器中命中映射的图片节点 src 改写为新引用（保选区/编辑） */
+  private applyImageSrcRewriteInEditor(
+    lookup: Map<string, string>,
+    caseInsensitive: boolean
+  ): void {
+    try {
+      this.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const { state } = view;
+        let tr = state.tr;
+        state.doc.descendants((node, pos) => {
+          if (node.type.name !== 'image') return;
+          const src = String(node.attrs.src ?? '');
+          const replaced = lookup.get(imageRefKey(decodeImageRef(src), caseInsensitive));
+          if (replaced) {
+            tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: replaced });
+          }
+        });
+        if (tr.docChanged) view.dispatch(tr);
+      });
+    } catch {
+      // 编辑器已销毁等极端情况：保存已完成，忽略 UI 同步
+    }
   }
 
   /**
@@ -496,13 +566,18 @@ export class FileService {
   async openFile(): Promise<void> {
     if (!(await this.confirmBeforeDiscard())) return;
 
-    const result = await this.api.openFileDialog();
-    if (!result) return;
+    const results = await this.api.openFileDialog();
+    if (!results || results.length === 0) return;
 
-    if (this.isEmptyDocument) {
-      await this.loadContent(result.path, result.content);
-    } else {
-      window.typewren.openFileInNewWindow(result.path);
+    // 多选：当前窗口为空时第一份就地加载，其余（以及非空窗口的全部）新窗口打开
+    let emptySlot = this.isEmptyDocument;
+    for (const result of results) {
+      if (emptySlot) {
+        emptySlot = false;
+        await this.loadContent(result.path, result.content);
+      } else {
+        window.typewren.openFileInNewWindow(result.path);
+      }
     }
   }
 
@@ -517,6 +592,23 @@ export class FileService {
     } else {
       window.typewren.openFileInNewWindow(path);
     }
+  }
+
+  /**
+   * 在当前窗口打开指定路径（文件树点击）：
+   * 目标已是当前文档 → no-op；有未保存修改先走确认流程（保存/放弃/取消）。
+   */
+  async openInCurrentWindow(path: string): Promise<void> {
+    const current = this.filePath;
+    if (
+      current &&
+      current.replace(/\\/g, '/').toLowerCase() === path.replace(/\\/g, '/').toLowerCase()
+    ) {
+      return;
+    }
+    if (!(await this.confirmBeforeDiscard())) return;
+    const result = await this.api.readFileContent(path);
+    if (result) await this.loadContentFromPath(result.path, result.content);
   }
 
   /** 从指定路径加载文件内容（供文件关联打开使用） */

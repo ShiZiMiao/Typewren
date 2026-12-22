@@ -315,3 +315,44 @@ test('重复打开同一文档：转到已有窗口 / 仍在新窗口打开', as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('视图菜单含「切换全屏（写作模式）」F11；全屏事件驱动 zen-mode 类', async () => {
+  const app = await launchApp();
+  try {
+    const menuInfo = await app.app.evaluate(({ Menu }) => {
+      const view = Menu.getApplicationMenu()?.items.find((i) => i.label === '视图');
+      const item = view?.submenu?.items.find((i) => i.label.includes('切换全屏'));
+      return item ? { label: item.label, accelerator: item.accelerator } : null;
+    });
+    expect(menuInfo?.label).toBe('切换全屏（写作模式）');
+    expect(menuInfo?.accelerator).toBe('F11');
+
+    const root = app.window.locator('#app-root');
+    await expect(root).not.toHaveClass(/zen-mode/);
+    await app.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('fullscreen:changed', true);
+    });
+    await expect(root).toHaveClass(/zen-mode/);
+    expect(
+      await app.window.evaluate(
+        () => getComputedStyle(document.getElementById('titlebar')!).display
+      )
+    ).toBe('none');
+    expect(
+      await app.window.evaluate(
+        () => getComputedStyle(document.getElementById('status-bar')!).display
+      )
+    ).toBe('none');
+    await app.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('fullscreen:changed', false);
+    });
+    await expect(root).not.toHaveClass(/zen-mode/);
+    expect(
+      await app.window.evaluate(
+        () => getComputedStyle(document.getElementById('titlebar')!).display
+      )
+    ).not.toBe('none');
+  } finally {
+    await closeApp(app);
+  }
+});

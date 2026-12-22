@@ -223,3 +223,28 @@ test.describe('文件生命周期', () => {
     await expect(app.window.locator('#titlebar-title')).not.toContainText('●', { timeout: 5000 });
   });
 });
+
+test('打开文件对话框多选：首份就地打开，其余新窗口', async () => {
+  const app = await launchApp();
+  const multiDir = join(tmpdir(), `typewren-multi-open-${process.pid}-${Date.now()}`);
+  const multiA = join(multiDir, 'multi-a.md');
+  const multiB = join(multiDir, 'multi-b.md');
+  mkdirSync(multiDir, { recursive: true });
+  writeFileSync(multiA, '# 多选甲\n', 'utf-8');
+  writeFileSync(multiB, '# 多选乙\n', 'utf-8');
+  try {
+    // 空文档窗口：首份就地打开
+    await loadContent(app, '');
+    await setDialog(app, { open: [multiA, multiB] });
+    await sendCommand(app, 'open-file');
+    await expect(app.window.locator('.ProseMirror h1')).toContainText('多选甲', { timeout: 8000 });
+    await expect
+      .poll(() => app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), {
+        timeout: 8000
+      })
+      .toBe(2);
+  } finally {
+    await closeApp(app);
+    rmSync(multiDir, { recursive: true, force: true });
+  }
+});

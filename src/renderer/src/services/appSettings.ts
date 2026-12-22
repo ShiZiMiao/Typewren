@@ -1,5 +1,6 @@
 import { AppSettings, DEFAULT_SETTINGS, sanitizeSettings } from '../../../shared/settings';
 import { applyPreference } from '@/ui/theme';
+import { withEditorScrollPreserved } from '@/ui/scrollAnchor';
 
 /* ============================================================
  * 应用设置（渲染进程侧）：单一状态源 + 即时应用
@@ -45,16 +46,19 @@ function migrateLegacySettings(): Partial<AppSettings> | null {
 
 /* ---------- 排版 CSS 变量（即时生效） ---------- */
 function applyTypography(s: AppSettings): void {
-  const st = document.documentElement.style;
-  if (s.fontFamily) {
-    st.setProperty('--editor-font-family', s.fontFamily);
-  } else {
-    // 未设置时回退继承 body 字体（变量置空会使 font-family 声明失效 → unset → 继承）
-    st.removeProperty('--editor-font-family');
-  }
-  st.setProperty('--editor-font-size', `${s.fontSize}px`);
-  st.setProperty('--editor-line-height', String(s.lineHeight));
-  st.setProperty('--editor-max-width', `min(90vw, ${s.editorWidth}px)`);
+  // 宽度/字号/行距变化会改变换行与段落高度：包裹锚定，保持视口顶部内容块不跳动
+  withEditorScrollPreserved(() => {
+    const st = document.documentElement.style;
+    if (s.fontFamily) {
+      st.setProperty('--editor-font-family', s.fontFamily);
+    } else {
+      // 未设置时回退继承 body 字体（变量置空会使 font-family 声明失效 → unset → 继承）
+      st.removeProperty('--editor-font-family');
+    }
+    st.setProperty('--editor-font-size', `${s.fontSize}px`);
+    st.setProperty('--editor-line-height', String(s.lineHeight));
+    st.setProperty('--editor-max-width', `min(90vw, ${s.editorWidth}px)`);
+  });
   // 字号/列宽变化由表格视图自身 ResizeObserver 重新同步粘性滚动条与阴影
 }
 

@@ -33,7 +33,8 @@ import type { SearchBar } from '@/ui/searchBar';
 import { BackgroundSettingsController } from '@/ui/backgroundSettings';
 import { createFileTreePanel } from '@/ui/fileTree';
 import type { FileTreePanel } from '@/ui/fileTree';
-import { installZoomShortcut } from '@/ui/zoom';
+import { installZoomShortcut, initZoomIndicator } from '@/ui/zoom';
+import { installEditorScrollAnchor } from '@/ui/scrollAnchor';
 import { UpdateDownloadToast } from '@/ui/updateToast';
 import { FileService } from '@/services/fileService';
 import {
@@ -43,6 +44,7 @@ import {
   updateAppSettings
 } from '@/services/appSettings';
 import { SettingsDialog } from '@/ui/settingsDialog';
+import { promptDialog } from '@/ui/promptDialog';
 import {
   ImageService,
   dirnamePath,
@@ -350,6 +352,20 @@ async function restoreSessionState(
   }
 }
 
+/** 全屏写作模式：进入全屏时隐藏标题栏/菜单栏/状态栏，铺满整屏 */
+function initFullScreenMode(): void {
+  const root = document.getElementById('app-root');
+  if (!root) return;
+  const apply = (fullScreen: boolean): void => {
+    root.classList.toggle('zen-mode', fullScreen);
+  };
+  window.typewren.onFullScreenChanged(apply);
+  void window.typewren
+    .isFullScreen()
+    .then(apply)
+    .catch(() => undefined);
+}
+
 /** 首启显示欢迎页，之后空白（一次性标记持久化） */
 function resolveInitialMarkdown(): string {
   const isFirstLaunch = localStore.get(WELCOME_SEEN_KEY) === null;
@@ -363,6 +379,8 @@ async function bootstrap(): Promise<void> {
 
   const layout = buildLayout(document.getElementById('app-root')!);
   installAltGuard();
+  initFullScreenMode();
+  initZoomIndicator(layout.btnZoomReset);
 
   /* ---------- 主题 ---------- */
   // 主题变更 → 写回设置存储（settings.json 权威；localStorage 镜像同步）
@@ -428,6 +446,8 @@ async function bootstrap(): Promise<void> {
   /* ---------- 初始化各模块 ---------- */
   const fileService = new FileService(window.typewren, instance.editor);
   fileServiceRef = fileService;
+  // 窗口缩放 / 侧边栏开合导致内容宽度变化时保持阅读位置（滚动锚定）
+  installEditorScrollAnchor(instance.view().dom);
   // 打开/会话恢复的文档可能已含图片，初始渲染时 provider 尚未接线，这里补偿一次
   refreshAllImageSrcs();
   fileService.onTitleChange = (title) => {
@@ -508,8 +528,21 @@ async function bootstrap(): Promise<void> {
   const fileTree = createFileTreePanel({
     root: layout.sidePanel,
     getDocPath: () => fileService.getFilePath(),
-    onOpen: (path) => {
-      window.typewren.openFileInNewWindow(path);
+    onOpen: (path, opts) => {
+      if (opts?.newWindow) {
+        window.typewren.openFileInNewWindow(path);
+        return;
+      }
+      void fileService
+        .openInCurrentWindow(path)
+        .then(() => outline.refresh())
+        .catch((error: unknown) => {
+          void promptDialog({
+            title: '打开文档失败',
+            label: String(error),
+            confirmText: '知道了'
+          });
+        });
     }
   });
   fileTreeRef = fileTree;

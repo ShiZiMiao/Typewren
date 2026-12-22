@@ -252,3 +252,22 @@ test.describe('内容区缩放', () => {
     expect(after.contentZoom / before.contentZoom).toBeCloseTo(1.2, 1);
   });
 });
+
+test.describe('状态栏缩放百分比指示', () => {
+  test('随缩放更新、点击重置为 100%', async () => {
+    await sendCommand(app, 'view:zoom-reset');
+    await app.window.waitForTimeout(120);
+    const indicator = app.window.locator('#btn-zoom-reset');
+    await expect(indicator).toHaveText('100%');
+
+    await app.window.keyboard.press('Control+=');
+    await app.window.waitForTimeout(120);
+    await expect(indicator).toHaveText('110%');
+    expect(await zoomPercent()).toBe(110);
+
+    await indicator.click();
+    await app.window.waitForTimeout(120);
+    await expect(indicator).toHaveText('100%');
+    expect(await zoomPercent()).toBe(100);
+  });
+});

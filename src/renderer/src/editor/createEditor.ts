@@ -18,6 +18,12 @@ import { $prose, $view } from '@milkdown/kit/utils';
 import { highlight, configureCodeHighlight } from './highlight';
 import { applyStrikethroughFixes } from './strikethroughFix';
 import { tabKeyPlugin } from './tabKey';
+import {
+  cellBreakSchema,
+  remarkTableBreaksPlugin,
+  tableBreakKeymap,
+  tableBreakStringifyPlugin
+} from './tableBreaks';
 import { codeBlockLanguageView } from './codeBlockView';
 import { frontmatterSchema, frontmatterView, remarkFrontmatterPlugin } from './frontmatter';
 import { rawHtmlView } from './rawHtml';
@@ -45,13 +51,15 @@ import {
   remarkMermaidPlugin
 } from './mermaid';
 import { remarkTocPlugin, tocRefreshPlugin, tocSchema, tocView } from './toc';
-import { imageSrcView } from './imageView';
+import { imageSrcView, imageLightboxPlugin } from './imageView';
 import { copySelectedImage } from './imageCopy';
 import { copyRichSelection, markCopyEvent, selectionContainsImage } from './richCopy';
 import { createTableScrollBox } from './tableScroll';
 import { tableTools } from './tableTools';
 import { taskListToggle } from './taskToggle';
 import { linkOpenPlugin } from './linkOpen';
+import { linkEditBarPlugin } from './linkEditBar';
+import { footnoteNavPlugin } from './footnoteNav';
 import { writingPlugin, WritingModes, type WritingModesLike } from '../ui/writingModes';
 
 /** 写作模式实例的晚绑定槽（createEditor 之后由主装配设置） */
@@ -247,7 +255,13 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
       // Fix strikethrough: single ~ parsed as strikethrough + ~~ escaped as \~\~
       applyStrikethroughFixes(ctx);
     })
+    // 表格单元格 <br> → cellBreak：必须在 commonmark 的 remarkPreserveEmptyLine
+    // 之前注册（commonmark 会把单元格内的 <br> html 节点全部删掉）
+    .use(remarkTableBreaksPlugin)
     .use(commonmark)
+    .use(cellBreakSchema)
+    .use(tableBreakStringifyPlugin)
+    .use(tableBreakKeymap)
     // Raw HTML 块：普通标签净化后真渲染、script/style 按浏览器行为隐藏
     // （见 rawHtml.ts）；<details> 折叠块由 details.ts 容器节点承接
     .use(rawHtmlView)
@@ -272,6 +286,7 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
     .use(codeBlockLanguageView)
     // 图片节点视图：本地引用解析为 typewren-img://（见 imageView.ts）
     .use(imageSrcView)
+    .use(imageLightboxPlugin)
     .use(gfm)
     .use(highlight)
     .use(history)
@@ -300,8 +315,12 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
     .use(emptyDocPlaceholder)
     // Ctrl/Cmd+点击超链接跳转（主进程裁决，见 linkOpen.ts）
     .use(linkOpenPlugin)
+    // 已有链接编辑条（光标在链接内浮现：改地址 / 移除链接）
+    .use(linkEditBarPlugin)
+    // 脚注引用点击跳转对应定义并短暂高亮
+    .use(footnoteNavPlugin)
     .use(writingPlugin(() => writingModesSlot ?? new NullModes()))
-    // Tab 插入制表符（否则 PM 默认把焦点移出编辑器）
+    // Tab 按上下文分派（代码块 \t / 列表缩进 / 表格下一格 / 正文制表符）
     .use(tabKeyPlugin)
     .create();
 

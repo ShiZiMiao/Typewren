@@ -12,8 +12,8 @@ export interface FileTreePanelDeps {
   root: HTMLElement;
   /** 当前文档路径（null=未命名文档不显示文件树内容） */
   getDocPath(): string | null;
-  /** 点击文档文件（文件树内打开） */
-  onOpen(path: string): void;
+  /** 点击文档文件；newWindow=true 表示 Ctrl/Cmd/中键点击（新窗口打开） */
+  onOpen(path: string, opts?: { newWindow?: boolean }): void;
 }
 
 export interface FileTreePanel {
@@ -109,27 +109,48 @@ export function createFileTreePanel(deps: FileTreePanelDeps): FileTreePanel {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'filetree-item';
-      btn.title = entry.isMarkdown ? entry.fullPath : entry.name;
-      btn.textContent = entry.isDir ? `📁 ${entry.name}` : entry.name;
+      btn.title = entry.isMarkdown
+        ? `${entry.fullPath}\n点击在当前窗口打开；Ctrl/⌘+点击在新窗口打开`
+        : entry.name;
+      // 图标用内联 SVG 标签（textContent 由测试 hasText 匹配名称，图标不污染文本）
+      const icon = document.createElement('span');
+      icon.className = entry.isDir ? 'filetree-icon dir' : 'filetree-icon file';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = entry.isDir
+        ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>';
+      const name = document.createElement('span');
+      name.className = 'filetree-name';
+      name.textContent = entry.name;
+      btn.append(icon, name);
       if (!entry.isDir && entry.name === currentName && dirStack.length === 0) {
         btn.classList.add('current');
       }
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (event) => {
         if (entry.isDir) {
           if (dirStack.length < MAX_DEPTH) {
             dirStack.push(entry.name);
             void render();
           }
         } else {
-          // 子目录中的文档：打开后文件树回到其所在目录
-          const openedInto = entry.fullPath.replace(/\\/g, '/');
-          const openedDir = openedInto.slice(0, openedInto.lastIndexOf('/'));
-          dirStack =
-            openedDir.startsWith(base) && openedDir !== base
-              ? openedDir.slice(base.length + 1).split('/')
-              : [];
-          onOpen(entry.fullPath);
+          const newWindow = event.ctrlKey || event.metaKey;
+          if (!newWindow) {
+            // 子目录中的文档：打开后文件树回到其所在目录（仅就地打开时更新导航栈）
+            const openedInto = entry.fullPath.replace(/\\/g, '/');
+            const openedDir = openedInto.slice(0, openedInto.lastIndexOf('/'));
+            dirStack =
+              openedDir.startsWith(base) && openedDir !== base
+                ? openedDir.slice(base.length + 1).split('/')
+                : [];
+          }
+          onOpen(entry.fullPath, { newWindow });
         }
+      });
+      btn.addEventListener('auxclick', (event) => {
+        // 中键：新窗口打开（与 Ctrl+点击同语义）
+        if (entry.isDir || event.button !== 1) return;
+        event.preventDefault();
+        onOpen(entry.fullPath, { newWindow: true });
       });
       treeEl.appendChild(btn);
     }

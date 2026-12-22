@@ -6,10 +6,10 @@ import { insertTextViaInputEvent, syncTrailingBreak } from '../util/inputEvent';
 import {
   anchorToSourceCaret,
   captureEditorAnchor,
-  lineAt,
+  captureSourceExitAnchor,
   placeEditorCursor,
   placeSourceCaret,
-  sourceLines,
+  setSourceCaret,
   type EditorAnchor,
   type SourceExitAnchor
 } from './positionSync';
@@ -124,6 +124,11 @@ export class SourceModeController {
       if (this.active) this.setContent(this.displayContent());
     };
 
+    // 首次保存后图片引用被改写（迁移 assets）：同步 textarea 全文并保持光标偏移
+    this.fileService.onSavedContentRewritten = (content) => {
+      if (this.active) this.replaceContentPreservingCaret(content);
+    };
+
     this.button.addEventListener('click', () => this.toggle());
   }
 
@@ -154,6 +159,13 @@ export class SourceModeController {
     // 直接落 textContent 不会带尾锚：文档以 '\n' 结尾时立即补，光标才有落点
     syncTrailingBreak(this.sourceEl);
     this.refreshHighlight();
+  }
+
+  /** 程序化替换全文并尽量保持光标偏移（首次保存迁移图片引用时用） */
+  private replaceContentPreservingCaret(text: string): void {
+    const caret = Math.min(this.getCursorPos(), text.length);
+    this.setContent(text);
+    setSourceCaret(this.sourceEl, caret);
   }
 
   /** 获取光标位置 */
@@ -253,15 +265,9 @@ export class SourceModeController {
 
     const value = this.getText();
 
-    // 退出前记录源码锚点：write back 后把渲染光标放回同一处
-    const caret = this.getCursorPos();
-    const lines = sourceLines(value);
-    const lineIndex = lineAt(lines, caret);
-    this.pendingSourceAnchor = {
-      lineText: lines[lineIndex]?.content ?? '',
-      lineIndex,
-      lineCount: lines.length
-    };
+    // 退出前记录源码锚点：光标在视口内用光标行；光标已滚出视口（滚动阅读中）
+    // 用视口顶部可见行——否则切回渲染会跳回早已滚过去的光标行
+    this.pendingSourceAnchor = captureSourceExitAnchor(this.sourceEl, value, this.getCursorPos());
 
     // 先解除劫持再写回，确保脏检测对比的是真实文档内容
     this.fileService.sourceAccessor = null;
@@ -277,7 +283,7 @@ export class SourceModeController {
     this.app.classList.remove('source-mode');
     this.button.classList.remove('active');
     // 与源码态「¶ 源码」等宽同构（</> 比 ¶ 宽，切换时按钮会跳动）
-    this.button.textContent = '¶ 渲染';
+    this.button.textContent = '¶ 源码';
     this.button.title = '切换源代码 / 渲染视图 (Ctrl+/)';
     this.onStateChange();
 

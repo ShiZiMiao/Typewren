@@ -1,7 +1,7 @@
 {
   "name": "typewren",
   "productName": "Typewren",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "Typewren —— 单栏所见即所得 Markdown 桌面编辑器（基于 Electron + Milkdown）",
   "main": "./out/main/index.js",
   "author": "Typewren Team",
@@ -62,12 +62,15 @@
     "vite": "^7.0.0"
   },
   "overrides": {
-    "katex": "$katex"
+    "katex": "$katex",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   },
   "allowScripts": {
     "esbuild@0.25.12": true,
     "esbuild@0.28.2": true,
     "electron-winstaller@5.4.0": true,
-    "electron@44.4.5": true
+    "electron@44.13.3": true
   }
 }

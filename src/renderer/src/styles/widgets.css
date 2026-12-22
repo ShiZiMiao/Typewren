@@ -7,12 +7,12 @@
   z-index: 100;
   display: none;
   align-items: center;
-  gap: 2px;
-  padding: 4px 6px;
+  gap: 1px;
+  padding: 4px 5px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: var(--shadow);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
 }
 
 #typewren-table-tools.visible {
@@ -21,21 +21,24 @@
 
 #typewren-table-tools .tt-sep {
   width: 1px;
-  height: 18px;
+  height: 16px;
   background: var(--border);
-  margin: 0 4px;
+  margin: 0 3px;
 }
 
 #typewren-table-tools button {
   border: none;
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1;
-  padding: 5px 7px;
-  border-radius: 5px;
+  padding: 6px 8px;
+  border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 #typewren-table-tools button:hover {
@@ -57,23 +60,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--overlay);
+  backdrop-filter: blur(2px);
 }
 
 .prompt-dialog {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: 400px;
-  padding: 16px 18px;
+  gap: 10px;
+  width: 420px;
+  padding: 18px 20px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
 }
 
 .prompt-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
@@ -81,21 +85,26 @@
 .prompt-label {
   font-size: 12px;
   color: var(--text-muted);
+  line-height: 1.5;
 }
 
 #prompt-input {
-  height: 30px;
-  padding: 0 8px;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 5px;
+  border-radius: 7px;
   background: var(--bg);
   color: var(--text);
   font-size: 13px;
   outline: none;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
 #prompt-input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .prompt-actions {
@@ -106,14 +115,18 @@
 }
 
 .prompt-btn {
-  height: 28px;
-  padding: 0 14px;
+  height: 30px;
+  padding: 0 16px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: 7px;
   background: var(--bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .prompt-btn:hover {
@@ -127,9 +140,9 @@
 }
 
 .prompt-btn-primary:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
 }
 
 /* ---------- 代码块语言就地编辑器（Typora 式：角标变输入框 + 浮层语言列表） ---------- */
@@ -156,17 +169,19 @@
   z-index: 1300;
   max-height: 220px;
   overflow-y: auto;
+  padding: 4px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: var(--shadow);
+  border-radius: 9px;
+  box-shadow: var(--shadow-float);
 }
 
 .language-dropdown .language-item {
   display: block;
   width: 100%;
-  padding: 5px 10px;
+  padding: 6px 10px;
   border: none;
+  border-radius: 5px;
   background: transparent;
   text-align: left;
   color: var(--text);
@@ -195,31 +210,34 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--overlay);
+  backdrop-filter: blur(2px);
 }
 
 .settings-dialog {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: 520px;
-  max-height: 82vh;
-  padding: 18px 20px;
+  gap: 8px;
+  width: 540px;
+  max-height: 84vh;
+  padding: 20px 22px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
 }
 
 .settings-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--text);
 }
 
 .settings-hint {
   font-size: 12px;
   color: var(--text-faint);
+  margin-bottom: 2px;
 }
 
 .settings-body {
@@ -231,16 +249,19 @@
 }
 
 .settings-body fieldset {
-  margin: 6px 0 2px;
-  padding: 10px 12px 8px;
+  margin: 8px 0 0;
+  padding: 6px 14px 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
+  background: var(--bg-soft);
 }
 
 .settings-body legend {
   padding: 0 6px;
-  font-size: 12px;
+  margin-left: -6px;
+  font-size: 11.5px;
   font-weight: 600;
+  letter-spacing: 0.03em;
   color: var(--text-muted);
 }
 
@@ -249,8 +270,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 32px;
-  padding: 4px 2px;
+  min-height: 34px;
+  padding: 5px 2px;
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid var(--border);
 }
 
 .settings-label {
@@ -261,38 +286,55 @@
 
 .settings-select,
 .settings-input {
-  width: 200px;
-  height: 28px;
-  padding: 0 8px;
+  width: 210px;
+  height: 30px;
+  padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 5px;
+  border-radius: 7px;
   background: var(--bg);
   color: var(--text);
   font-size: 13px;
   outline: none;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.settings-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px;
+  cursor: pointer;
 }
 
 .settings-select:focus,
 .settings-input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .settings-select:disabled,
 .settings-input:disabled {
   opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .settings-checkbox {
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .settings-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 /* ---------- 更新下载提示卡（右下角非模态浮层，updaters 事件驱动） ---------- */
@@ -305,12 +347,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 300px;
-  padding: 12px 14px;
+  width: 310px;
+  padding: 14px 16px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
   user-select: none;
 }
 
@@ -428,4 +470,195 @@
   background: var(--danger-soft);
   border-color: var(--danger);
   color: var(--danger);
+}
+
+/* ---------- 导出成功提示卡（右下角非模态浮层，exportToast.ts） ---------- */
+
+#export-toast {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--statusbar-height) + 12px);
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 310px;
+  padding: 14px 16px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  user-select: none;
+}
+
+#export-toast.hidden {
+  display: none;
+}
+
+#export-toast .et-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#export-toast .et-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#export-toast .et-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+#export-toast .et-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+#export-toast .et-path {
+  font-size: 11px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+#export-toast .et-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+#export-toast .et-btn {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#export-toast .et-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---------- 已有链接编辑条（linkEditBar.ts，光标在链接内时浮现） ---------- */
+
+#link-edit-bar {
+  position: fixed;
+  z-index: 1350;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  max-width: min(92vw, 560px);
+}
+
+#link-edit-bar .link-edit-input,
+#link-edit-input {
+  width: 240px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+#link-edit-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+#link-edit-input.invalid {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.link-edit-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.link-edit-btn:hover {
+  background: var(--bg-hover);
+}
+
+.link-edit-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.link-edit-btn.primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.link-edit-btn.danger:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+#link-edit-bar .link-edit-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* ---------- 图片灯箱预览（双击图片，imageLightbox.ts） ---------- */
+
+#image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+  cursor: zoom-out;
+}
+
+#image-lightbox img {
+  max-width: 92vw;
+  max-height: 92vh;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  background: #fff;
 }

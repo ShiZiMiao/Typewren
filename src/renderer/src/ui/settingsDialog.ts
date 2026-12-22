@@ -5,6 +5,11 @@ import {
   type ThemePreference
 } from '../../../shared/settings';
 import { getAppSettings, subscribeAppSettings, updateAppSettings } from '@/services/appSettings';
+import {
+  captureDomSelection,
+  restoreFocusWithSelection,
+  type SavedDomSelection
+} from './domSelection';
 
 /* ============================================================
  * 偏好设置对话框（自研 DOM 模态，仿 promptDialog）
@@ -19,10 +24,13 @@ export class SettingsDialog {
   private unsubscribe: (() => void) | null = null;
   /** 打开前的焦点元素（所有关闭路径统一还原，含 Esc） */
   private previousFocus: HTMLElement | null = null;
+  /** 打开前的 DOM 选区（关窗还原，避免 PM 把焦点丢失误判为选区归零而滚回光标） */
+  private previousSelection: SavedDomSelection | null = null;
 
   open(): void {
     if (this.overlay) return;
     this.previousFocus = document.activeElement as HTMLElement | null;
+    this.previousSelection = captureDomSelection();
 
     const overlay = document.createElement('div');
     overlay.className = 'settings-overlay';
@@ -171,10 +179,14 @@ export class SettingsDialog {
     this.unsubscribe?.();
     this.unsubscribe = null;
     // 所有关闭路径（按钮/遮罩/Esc）统一还原焦点——旧实现 Esc 直接 close()
-    // 跳过了还原，焦点留在已移除的节点上就近丢失
+    // 跳过了还原，焦点留在已移除的节点上就近丢失。
+    // 先放回原选区再还焦点（preventScroll）：否则对话框移除时选区被重置到
+    // 文档开头，PM 的 DOMObserver 会误判并 scrollToSelection 滚回光标处
     const previousFocus = this.previousFocus;
     this.previousFocus = null;
-    if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+    const previousSelection = this.previousSelection;
+    this.previousSelection = null;
+    restoreFocusWithSelection(previousFocus, previousSelection);
   }
 
   /** 按当前设置重建控件值（聚焦中的控件不打断输入） */

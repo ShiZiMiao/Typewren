@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeApp, launchApp, loadContent } from './helpers';
+import { closeApp, launchApp, loadContent, setDialog } from './helpers';
 
 /* ============================================================
  * 文件树面板（docRegistry + dir:list 子树校验）
@@ -68,6 +68,59 @@ test('保存后文件树显示同目录文件', async () => {
     await expect(app.window.locator('#filetree-items .filetree-empty')).toHaveText(
       /保存文档后显示/
     );
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test('文件树点击文档：当前窗口就地打开（不新开窗口）；Ctrl+点击新窗口', async () => {
+  const app = await launchApp();
+  try {
+    await loadContent(app, '# Alpha', join(WORK_DIR, 'notes', 'alpha.md'));
+    await app.window.waitForTimeout(400);
+    await app.window.locator('#side-panel .side-tab[data-tab="files"]').click();
+    await app.window.waitForTimeout(400);
+
+    const winCount = (): Promise<number> =>
+      app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+
+    // 普通点击 beta.md：当前窗口就地打开，窗口数保持 1
+    await app.window.locator('#filetree-items .filetree-item', { hasText: 'beta.md' }).click();
+    await app.window.waitForTimeout(600);
+    expect(await winCount()).toBe(1);
+    await expect(app.window.locator('#titlebar-title')).toContainText('beta.md');
+    await expect(app.window.locator('.ProseMirror h1')).toHaveText('Beta');
+
+    // Ctrl+点击 alpha.md：新窗口打开，窗口数变 2
+    await app.window
+      .locator('#filetree-items .filetree-item', { hasText: 'alpha.md' })
+      .click({ modifiers: ['Control'] });
+    await expect.poll(winCount, { timeout: 8000 }).toBe(2);
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test('文件树就地打开：脏文档走保存确认（取消则保持原文档）', async () => {
+  const app = await launchApp();
+  try {
+    await loadContent(app, '# Alpha', join(WORK_DIR, 'notes', 'alpha.md'));
+    await app.window.waitForTimeout(300);
+    await app.window.locator('#side-panel .side-tab[data-tab="files"]').click();
+    await app.window.waitForTimeout(300);
+
+    // 编辑成脏
+    await app.window.locator('.ProseMirror').click();
+    await app.window.keyboard.type('未保存改动');
+    await expect(app.window.locator('#titlebar-title')).toContainText('●');
+
+    // 关闭保护/放弃更改确认选「取消」（discard=2）
+    await setDialog(app, { discard: 2 });
+    await app.window.locator('#filetree-items .filetree-item', { hasText: 'beta.md' }).click();
+    await app.window.waitForTimeout(500);
+    // 取消后仍停留在 alpha 且保持脏
+    await expect(app.window.locator('#titlebar-title')).toContainText('alpha.md');
+    await expect(app.window.locator('#titlebar-title')).toContainText('●');
   } finally {
     await closeApp(app);
   }

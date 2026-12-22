@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeApp, installDialogStubs, launchApp, type AppHandle } from './helpers';
@@ -30,6 +30,9 @@ interface TypewrenLike {
   saveImageFromPath: (p: unknown) => Promise<{ ok: boolean; savedPath?: string; error?: string }>;
   downloadImage: (p: unknown) => Promise<{ ok: boolean; savedPath?: string; error?: string }>;
   copyAssets: (p: unknown) => Promise<{ ok: boolean; copied?: number; error?: string }>;
+  migrateUnsavedImages: (
+    p: unknown
+  ) => Promise<{ ok: boolean; mapping?: { from: string; to: string }[]; error?: string }>;
 }
 
 /** 在渲染层直接以任意载荷调用（经 preload 透传，不做客户端校验——正测主进程防线） */
@@ -143,8 +146,11 @@ test('show-in-folder 防御：非法路径不触达 shell', async () => {
     };
   });
   const ok = join(dir, 'located.md');
+  const exported = join(dir, 'exported.pdf');
   writeFileSync(ok, '# l\n', 'utf-8');
+  writeFileSync(exported, '%PDF-1.4\n', 'utf-8');
   await call<void>(app.window, 'showInFolder', ok);
+  await call<void>(app.window, 'showInFolder', exported);
   await call<void>(app.window, 'showInFolder', join(dir, 'evil.exe'));
   await call<void>(app.window, 'showInFolder', '');
   await call<void>(app.window, 'showInFolder', 42);
@@ -152,7 +158,7 @@ test('show-in-folder 防御：非法路径不触达 shell', async () => {
     .poll(() =>
       app.app.evaluate(() => (globalThis as unknown as { __shown: string[] }).__shown ?? [])
     )
-    .toEqual([ok]);
+    .toEqual([ok, exported]);
 });
 
 test('dialog:confirm 畸形载荷返回 null', async () => {
@@ -346,4 +352,86 @@ test('外部修改冲突 read-quiet 三态通道存活（读真实内容）', as
   expect(got).toBe('磁盘内容');
   // 合法但非 UTF-8 文本也应返回字符串（不抛错）
   expect(typeof (await call<string | null>(app.window, 'readFileQuiet', p))).toBe('string');
+});
+
+test('images:migrate-unsaved 防御：越界路径/非图片/畸形载荷拒绝，合法图片复制并返回映射', async () => {
+  const local = mkdtempSync(join(tmpdir(), 'typewren-migrate-'));
+  const outDoc = join(local, 'out.md');
+  // 迁移只允许 userData/images 子树：取本测试实例实际的 userData 目录
+  const userData = await app.app.evaluate(({ app: electronApp }) =>
+    electronApp.getPath('userData')
+  );
+  const imagesDir = join(userData, 'images');
+  mkdirSync(imagesDir, { recursive: true });
+  writeFileSync(outDoc, '# out\n', 'utf-8');
+  // 真实图片放 userData/images；外部越界图片放 local
+  const inside = join(imagesDir, 'image-20260101-000000-0001.png');
+  const outside = join(local, 'outside.png');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  writeFileSync(inside, png);
+  writeFileSync(outside, png);
+  writeFileSync(join(imagesDir, 'note.txt'), 'not image', 'utf-8');
+  try {
+    // 畸形载荷 / 相对目标 / 非文档扩展名
+    expect((await call<{ ok: boolean }>(app.window, 'migrateUnsavedImages', null)).ok).toBe(false);
+    expect(
+      (await call<{ ok: boolean }>(app.window, 'migrateUnsavedImages', { toDoc: 42, srcPaths: [] }))
+        .ok
+    ).toBe(false);
+    expect(
+      (
+        await call<{ ok: boolean }>(app.window, 'migrateUnsavedImages', {
+          toDoc: 'relative.md',
+          srcPaths: []
+        })
+      ).ok
+    ).toBe(false);
+    expect(
+      (
+        await call<{ ok: boolean }>(app.window, 'migrateUnsavedImages', {
+          toDoc: join(local, 'x.exe'),
+          srcPaths: [inside]
+        })
+      ).ok
+    ).toBe(false);
+
+    // 合法迁移：越界路径/非图片/不存在项被跳过，userData/images 图片复制成功
+    const ok = await call<{ ok: boolean; mapping?: { from: string; to: string }[] }>(
+      app.window,
+      'migrateUnsavedImages',
+      {
+        toDoc: outDoc,
+        srcPaths: [inside, outside, join(imagesDir, 'note.txt'), join(imagesDir, 'ghost.png')]
+      }
+    );
+    expect(ok.ok).toBe(true);
+    expect(ok.mapping).toHaveLength(1);
+    expect(ok.mapping![0].to.replace(/\\/g, '/')).toContain(
+      '/assets/image-20260101-000000-0001.png'
+    );
+    expect(existsSync(join(local, 'assets', 'image-20260101-000000-0001.png'))).toBe(true);
+    // 源文件不删除（草稿/撤销安全）
+    expect(existsSync(inside)).toBe(true);
+
+    // 目标已有同名文件：不覆盖，生成唯一名
+    writeFileSync(join(local, 'assets', 'image-20260101-000000-0001.png'), 'existing');
+    const second = await call<{ ok: boolean; mapping?: { from: string; to: string }[] }>(
+      app.window,
+      'migrateUnsavedImages',
+      { toDoc: outDoc, srcPaths: [inside] }
+    );
+    expect(second.ok).toBe(true);
+    expect(second.mapping).toHaveLength(1);
+    expect(second.mapping![0].to.replace(/\\/g, '/')).not.toContain(
+      'image-20260101-000000-0001.png'
+    );
+    expect(readFileSync(join(local, 'assets', 'image-20260101-000000-0001.png'), 'utf-8')).toBe(
+      'existing'
+    );
+  } finally {
+    rmSync(local, { recursive: true, force: true });
+  }
 });

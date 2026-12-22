@@ -1,9 +1,12 @@
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { NodeView } from '@milkdown/kit/prose/view';
 import { imageSchema } from '@milkdown/kit/preset/commonmark';
-import { $view } from '@milkdown/kit/utils';
+import { $prose, $view } from '@milkdown/kit/utils';
+import { Plugin } from '@milkdown/kit/prose/state';
+import type { EditorView } from '@milkdown/kit/prose/view';
 
 import { resolveImageSrc } from '../../../shared/imageUrl';
+import { openImageLightbox } from '../ui/imageLightbox';
 
 /* ============================================================
  * 图片节点视图：解决"粘贴的图片显示不出来"
@@ -104,4 +107,29 @@ export const imageSrcView = $view(imageSchema.node, () => {
       }
     };
   };
+});
+
+/** 双击图片 → 全屏灯箱预览（捕获阶段，双击选词/选图语义被拦截） */
+export const imageLightboxPlugin = $prose(() => {
+  return new Plugin({
+    view(view: EditorView) {
+      const onDblClick = (event: MouseEvent): void => {
+        if (event.button !== 0) return;
+        const target = event.target instanceof HTMLImageElement ? event.target : null;
+        if (!target || !view.dom.contains(target)) return;
+        if (target.classList.contains('ProseMirror-separator')) return;
+        const src = target.getAttribute('src') ?? '';
+        if (!src) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openImageLightbox(src, target.alt || '');
+      };
+      view.dom.addEventListener('dblclick', onDblClick, true);
+      return {
+        destroy() {
+          view.dom.removeEventListener('dblclick', onDblClick, true);
+        }
+      };
+    }
+  });
 });

@@ -14,6 +14,8 @@ import type {
   ExportDocumentResult,
   FileContentPayload,
   ImageDownloadPayload,
+  ImageMigratePayload,
+  ImageMigrateResult,
   ImageSaveFromDataPayload,
   ImageSaveFromPathPayload,
   ImageSaveResult,
@@ -36,8 +38,8 @@ export interface TypewrenApi {
   /** 草稿自动落盘间隔毫秒（URL 参数 `--draft-interval=` 传入，window.ts→preload readLaunchParam；空串=默认） */
   readonly draftIntervalMs: string;
 
-  /** 弹出原生打开对话框，读取文件内容；取消或失败返回 null */
-  openFileDialog(): Promise<OpenFileResult | null>;
+  /** 弹出原生打开对话框（支持多选），读取文件内容；取消或全部失败返回 null */
+  openFileDialog(): Promise<OpenFileResult[] | null>;
 
   /** 弹出原生图片选择框（多选）；取消返回空数组 */
   openImageDialog(): Promise<string[]>;
@@ -87,6 +89,9 @@ export interface TypewrenApi {
   /** 另存为后把源文档同目录 assets 的图片复制到新位置（已存在的跳过） */
   copyAssets(payload: AssetsCopyPayload): Promise<AssetsCopyResult>;
 
+  /** 未保存文档首次保存：把 userData/images 下被引用的图片复制到目标文档 assets/ */
+  migrateUnsavedImages(payload: ImageMigratePayload): Promise<ImageMigrateResult>;
+
   /** 更新窗口标题 */
   setTitle(title: string): void;
 
@@ -101,6 +106,12 @@ export interface TypewrenApi {
 
   /** 同步脏状态到主进程（关闭保护用） */
   setDirty(dirty: boolean): void;
+
+  /** 查询当前窗口是否全屏 */
+  isFullScreen(): Promise<boolean>;
+
+  /** 订阅全屏状态变化（enter/leave-full-screen），参数为是否全屏 */
+  onFullScreenChanged(callback: (fullScreen: boolean) => void): () => void;
 
   /** 同步当前文档路径到主进程（会话恢复 / 最近文件 / 重复打开检测的数据源） */
   setWindowPath(path: string | null): void;

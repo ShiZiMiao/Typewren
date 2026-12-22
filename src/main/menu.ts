@@ -37,16 +37,41 @@ function item(
   };
 }
 
+/** 最近文件菜单项（纯函数，unit.spec 直测）：
+ * basename 唯一时标签保持文件名；出现重名（大小写不敏感比较）时追加父目录
+ * （`name — D:/a/b`）以区分——同名不同目录的文档在菜单里不再无法选择。
+ * 所有项 toolTip 带完整路径。 */
+export function buildRecentMenuEntries(
+  paths: string[]
+): { path: string; label: string; toolTip: string }[] {
+  const baseOf = (p: string): string => p.replace(/\\/g, '/').split('/').pop() ?? p;
+  const dirOf = (p: string): string =>
+    p.replace(/\\/g, '/').slice(0, Math.max(0, p.replace(/\\/g, '/').lastIndexOf('/')));
+  const counts = new Map<string, number>();
+  for (const p of paths) {
+    const key = baseOf(p).toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return paths.map((p) => {
+    const base = baseOf(p);
+    const label = (counts.get(base.toLowerCase()) ?? 0) > 1 ? `${base} — ${dirOf(p)}` : base;
+    return { path: p, label, toolTip: p };
+  });
+}
+
 function buildRecentSubmenu(): MenuItemConstructorOptions[] {
-  const items = getRecentFiles().map((filePath): MenuItemConstructorOptions => ({
-    label: filePath.replace(/\\/g, '/').split('/').pop() ?? filePath,
-    // 与「文件→打开…」同逻辑（空文档就地、否则新窗口）：
-    // 由渲染层 fileService.openSmart 统一裁决，这里只转发命令
-    click: (_mi, win) => {
-      const target = win instanceof BrowserWindow ? win : BrowserWindow.getAllWindows()[0];
-      if (target) sendCommand(target, 'file:open-smart', filePath);
-    }
-  }));
+  const items = buildRecentMenuEntries(getRecentFiles()).map(
+    (entry): MenuItemConstructorOptions => ({
+      label: entry.label,
+      toolTip: entry.toolTip,
+      // 与「文件→打开…」同逻辑（空文档就地、否则新窗口）：
+      // 由渲染层 fileService.openSmart 统一裁决，这里只转发命令
+      click: (_mi, win) => {
+        const target = win instanceof BrowserWindow ? win : BrowserWindow.getAllWindows()[0];
+        if (target) sendCommand(target, 'file:open-smart', entry.path);
+      }
+    })
+  );
   if (items.length === 0) {
     return [{ label: '（无最近文件）', enabled: false }];
   }
@@ -153,6 +178,17 @@ function buildTemplate(): CommandMenuItem[] {
         item('焦点模式', 'view:focus-mode'),
         item('打字机模式', 'view:typewriter-mode'),
         item('背景图片设置…', 'view:background-settings'),
+        {
+          label: '切换全屏（写作模式）',
+          accelerator: 'F11',
+          click: (_mi, focusedWindow) => {
+            const win =
+              focusedWindow instanceof BrowserWindow
+                ? focusedWindow
+                : BrowserWindow.getAllWindows()[0];
+            if (win) win.setFullScreen(!win.isFullScreen());
+          }
+        },
         item('切换亮色 / 暗色主题', 'view:theme', 'CmdOrCtrl+Shift+L'),
         { type: 'separator' },
         // 缩放必须写显式 accelerator：role zoomIn/zoomOut/resetZoom 的默认加速器

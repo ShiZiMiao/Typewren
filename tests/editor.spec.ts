@@ -130,6 +130,32 @@ test.describe('编辑器渲染', () => {
     await expect(app.window.locator('sup[data-type="footnote_reference"]')).toHaveCount(2);
   });
 
+  test('脚注引用点击跳转到定义并短暂高亮', async () => {
+    // 定义放在长文档底部：初始视口看不到
+    const filler = Array.from({ length: 60 }, (_, i) => `填充段落 ${i + 1}`).join('\n\n');
+    const md = `正文引用[^1]\n\n${filler}\n\n[^1]: 底部的脚注内容\n`;
+    await loadContent(app, md);
+    const sup = app.window.locator('sup[data-type="footnote_reference"]');
+    await expect(sup).toHaveCount(1);
+    await sup.scrollIntoViewIfNeeded();
+    await sup.click();
+    await app.window.waitForTimeout(300);
+
+    const dl = app.window.locator('dl[data-type="footnote_definition"]');
+    await expect(dl).toHaveClass(/footnote-flash/);
+    const inView = await app.window.evaluate(() => {
+      const el = document.querySelector('dl[data-type="footnote_definition"]');
+      const container = document.getElementById('editor-container');
+      if (!el || !container) return false;
+      const r = el.getBoundingClientRect();
+      const c = container.getBoundingClientRect();
+      return r.top >= c.top && r.bottom <= c.bottom;
+    });
+    expect(inView).toBe(true);
+    // 高亮约 1.2s 后自动清除
+    await expect(dl).not.toHaveClass(/footnote-flash/, { timeout: 4000 });
+  });
+
   test('目录 [TOC] 渲染层级列表并点击跳转', async () => {
     const md = '[TOC]\n\n# 一级甲\n\n## 二级甲\n\n## 二级乙\n\n### 三级甲\n\n# 一级乙\n';
     await loadContent(app, md);

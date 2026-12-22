@@ -6,6 +6,8 @@
  * 返回 Promise<string | null>（null = 取消/关闭）。
  * ============================================================ */
 
+import { captureDomSelection, restoreFocusWithSelection } from './domSelection';
+
 export interface PromptDialogOptions {
   /** 标题（同时作为对话框 aria-label） */
   title: string;
@@ -21,6 +23,7 @@ export interface PromptDialogOptions {
 
 export function promptDialog(options: PromptDialogOptions): Promise<string | null> {
   const previousFocus = document.activeElement as HTMLElement | null;
+  const previousSelection = captureDomSelection();
 
   const overlay = document.createElement('div');
   overlay.className = 'prompt-overlay';
@@ -76,10 +79,9 @@ export function promptDialog(options: PromptDialogOptions): Promise<string | nul
     if (settled) return;
     settled = true;
     overlay.remove();
-    // 焦点还给打开前的元素（已在文档中时）
-    if (previousFocus && previousFocus.isConnected) {
-      previousFocus.focus();
-    }
+    // 焦点还给打开前的元素并恢复原选区（preventScroll：不滚动编辑区跳离阅读位置；
+    // 选区还原避免 PM 的 DOMObserver 把选区重置误判为归零而 scrollToSelection）
+    restoreFocusWithSelection(previousFocus, previousSelection);
     resolve(value);
   };
 

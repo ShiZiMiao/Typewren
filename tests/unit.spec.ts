@@ -25,7 +25,7 @@ import {
   ZOOM_PERCENT_STEP
 } from '../src/shared/zoomKeys';
 import { planStartupWindows } from '../src/main/startup';
-import { normalizePopupPosition } from '../src/main/menu';
+import { normalizePopupPosition, buildRecentMenuEntries } from '../src/main/menu';
 import { isTestMode, suppressesUi } from '../src/main/runMode';
 import { disambiguatePercentName, extFromUrlPath, isBlockedFetchHost } from '../src/main/images';
 import { TITLEBAR_PALETTE } from '../src/shared/titlebar';
@@ -280,6 +280,27 @@ test.describe('normalizePopupPosition（menu:popup 坐标归一化）', () => {
     expect(normalizePopupPosition(Infinity, 10, 1)).toBeNull();
     expect(normalizePopupPosition('7', 10, 1)).toBeNull();
     expect(normalizePopupPosition(undefined, 10, 1)).toBeNull();
+  });
+});
+
+test.describe('buildRecentMenuEntries（最近文件同名消歧）', () => {
+  test('basename 唯一时标签不变，toolTip 为完整路径', () => {
+    expect(buildRecentMenuEntries(['D:/a/one.md', 'D:/b/two.md'])).toEqual([
+      { path: 'D:/a/one.md', label: 'one.md', toolTip: 'D:/a/one.md' },
+      { path: 'D:/b/two.md', label: 'two.md', toolTip: 'D:/b/two.md' }
+    ]);
+  });
+
+  test('同名（大小写不敏感）时追加父目录区分', () => {
+    const entries = buildRecentMenuEntries(['D:/a/notes.md', 'D:/b/notes.md']);
+    expect(entries.map((e) => e.label)).toEqual(['notes.md — D:/a', 'notes.md — D:/b']);
+    expect(entries.every((e) => e.toolTip.endsWith('notes.md'))).toBe(true);
+  });
+
+  test('反斜杠路径也正确取 basename/父目录', () => {
+    const entries = buildRecentMenuEntries(['C:\\x\\Doc.md', 'C:\\y\\doc.md']);
+    expect(entries[0].label).toBe('Doc.md — C:/x');
+    expect(entries[1].label).toBe('doc.md — C:/y');
   });
 });
 

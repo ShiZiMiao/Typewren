@@ -194,3 +194,79 @@ test.describe('偏好设置', () => {
     await expect(app.window.locator('#settings-dialog')).toBeHidden({ timeout: 3000 });
   });
 });
+
+test.describe('宽度调整保持阅读位置（滚动锚定）', () => {
+  test('改编辑区宽度（对话框打开时）与窗口缩放都不把阅读位置甩回光标/文档头', async () => {
+    // 独立实例：避免复用前序测试的 1400 宽度/字号设置
+    const local = await launchApp();
+    /** 取编辑区视口顶部第一个可见段落的文本（用于断言位置未跳） */
+    const topVisibleText = (): Promise<string> =>
+      local.window.evaluate(() => {
+        const c = document.getElementById('editor-container');
+        if (!c) return '';
+        const cTop = c.getBoundingClientRect().top;
+        for (const el of Array.from(document.querySelectorAll('.ProseMirror > *'))) {
+          const r = el.getBoundingClientRect();
+          if (r.bottom > cTop + 2) return (el.textContent ?? '').trim().slice(0, 12);
+        }
+        return '';
+      });
+    try {
+      const paragraphs = Array.from(
+        { length: 80 },
+        (_, i) =>
+          `第 ${i + 1} 段：这是用于验证宽度调整时内容位置是否保持的一段中文示例文本，包含足够多字符以便换行。`
+      ).join('\n\n');
+      await loadContent(local, `${paragraphs}\n`);
+
+      // 光标落在前部段落，再滚到文档中部阅读（光标不在视口内）
+      await local.window.locator('.ProseMirror > p').nth(10).click();
+      await local.window.waitForTimeout(200);
+      await local.window.evaluate(() => {
+        const c = document.getElementById('editor-container')!;
+        c.scrollTop = 1500;
+      });
+      await local.window.waitForTimeout(350);
+      const before = await topVisibleText();
+      const scrollBefore = await local.window.evaluate(
+        () => document.getElementById('editor-container')!.scrollTop
+      );
+      expect(before).toContain('第 4');
+
+      // 通过偏好设置改编辑区宽度 → 关闭对话框后阅读位置不变（不被滚回光标处）
+      await sendCommand(local, 'file:preferences');
+      await expect(local.window.locator('#settings-dialog')).toBeVisible({ timeout: 5000 });
+      await local.window.locator('#settings-editor-width').fill('900');
+      await local.window.waitForTimeout(300);
+      await local.window.keyboard.press('Escape');
+      await expect(local.window.locator('#settings-dialog')).toBeHidden({ timeout: 3000 });
+      await local.window.waitForTimeout(350);
+      expect(await topVisibleText()).toBe(before);
+      const scrollAfter = await local.window.evaluate(
+        () => document.getElementById('editor-container')!.scrollTop
+      );
+      // 宽度变窄后换行增多、scrollTop 可增大，但不应退回光标/文档头部（1500 附近是 41 段）
+      expect(scrollAfter).toBeGreaterThanOrEqual(scrollBefore - 5);
+
+      // 窗口宽度变化（编辑区可用宽度变化）同样保持顶部内容
+      await sendCommand(local, 'view:zoom-reset');
+      for (const width of [1300, 1100, 1000]) {
+        await local.app.evaluate(({ BrowserWindow }, w) => {
+          BrowserWindow.getAllWindows()[0].setSize(w, 900);
+        }, width);
+        await local.window.waitForTimeout(350);
+        expect(await topVisibleText()).toBe(before);
+      }
+
+      // 侧边栏收起 / 展开（可用宽度变化）同样保持顶部内容
+      await sendCommand(local, 'view:outline');
+      await local.window.waitForTimeout(400);
+      expect(await topVisibleText()).toBe(before);
+      await sendCommand(local, 'view:outline');
+      await local.window.waitForTimeout(400);
+      expect(await topVisibleText()).toBe(before);
+    } finally {
+      await closeApp(local);
+    }
+  });
+});

@@ -57,11 +57,15 @@ test.describe('源码模式', () => {
 
   test('切换进入 / 退出', async () => {
     await loadContent(app, '# 标题\n\n正文段落');
+    // 按钮文案随模式切换并可复原（0.8.5 修复：退出后曾停留在「¶ 渲染」）
+    await expect(app.window.locator('#btn-source-toggle')).toHaveText('¶ 源码');
     await setSourceMode(true);
     await expect(app.window.locator('#editor')).toBeHidden();
+    await expect(app.window.locator('#btn-source-toggle')).toHaveText('¶ 渲染');
 
     await setSourceMode(false);
     await expect(app.window.locator('#source-textarea')).toBeHidden({ timeout: 5000 });
+    await expect(app.window.locator('#btn-source-toggle')).toHaveText('¶ 源码');
   });
 
   test('源码内容与渲染序列化一致', async () => {
@@ -452,5 +456,175 @@ test.describe('回归：内容区缩放下渲染→源码定位（屏幕/局部�
     await setSourceMode(false);
     // 恢复缩放，避免影响后续用例
     await sendCommand(app, 'view:zoom-reset');
+  });
+});
+
+test.describe('渲染 ↔ 源码：滚动阅读位置保持（光标已滚出视口）', () => {
+  /** 8 章 × 每章 5 段长文档（每段折行，保证可滚动） */
+  const chaptersDoc = (): string => {
+    const parts: string[] = [];
+    for (let c = 1; c <= 8; c++) {
+      parts.push(`## 第${c}章`);
+      for (let p = 1; p <= 5; p++) {
+        parts.push(
+          `第${c}章第${p}段的内容，用于验证渲染与源码切换时的阅读位置保持。这是一段更长的文字，可能折行。`
+        );
+      }
+    }
+    return parts.join('\n\n') + '\n';
+  };
+
+  const topRenderedText = (): Promise<string> =>
+    app.window.evaluate(() => {
+      const c = document.getElementById('editor-container');
+      if (!c) return '';
+      const cTop = c.getBoundingClientRect().top;
+      for (const el of Array.from(document.querySelectorAll('.ProseMirror > *'))) {
+        const r = el.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > cTop + 0.5)
+          return (el.textContent ?? '').trim().slice(0, 16);
+      }
+      return '';
+    });
+
+  const sourceTopLine = (): Promise<string> =>
+    app.window.evaluate(() => {
+      const el = document.getElementById('source-textarea');
+      if (!el) return '';
+      const text = el.textContent ?? '';
+      const lines: { start: number; content: string }[] = [];
+      let start = 0;
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === '\n') {
+          lines.push({ start, content: text.slice(start, i) });
+          start = i + 1;
+        }
+      }
+      lines.push({ start, content: text.slice(start) });
+      const findNode = (offset: number): { node: Text; off: number } | null => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let acc = 0;
+        while (walker.nextNode()) {
+          const n = walker.currentNode as Text;
+          if (offset < acc + n.data.length) return { node: n, off: offset - acc };
+          acc += n.data.length;
+        }
+        return null;
+      };
+      const topOf = (i: number): number | null => {
+        const h = findNode(lines[i].start);
+        if (!h) return null;
+        const rg = document.createRange();
+        rg.setStart(h.node, h.off);
+        rg.setEnd(h.node, Math.min(h.off + 1, h.node.data.length));
+        const b = rg.getBoundingClientRect();
+        if (b.height === 0 && b.width === 0) return null;
+        return b.top - el.getBoundingClientRect().top;
+      };
+      let best = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const t = topOf(i);
+        if (t !== null && t <= 4) best = i;
+        else if (t !== null && t > 4) break;
+      }
+      let idx = best;
+      while (idx < lines.length - 1 && lines[idx].content.trim() === '') idx++;
+      return lines[idx].content.trim();
+    });
+
+  const scrollRenderedToHeading = (text: string): Promise<void> =>
+    app.window.evaluate((t) => {
+      const h = [...document.querySelectorAll('.ProseMirror h2')].find(
+        (e) => e.textContent?.trim() === t
+      );
+      const c = document.getElementById('editor-container');
+      if (h && c) {
+        c.scrollTop = c.scrollTop + h.getBoundingClientRect().top - c.getBoundingClientRect().top;
+      }
+    }, text);
+
+  test('渲染滚到第 6 章（光标在第 3 章）→ 切源码停在第 6 章', async () => {
+    await loadContent(app, chaptersDoc());
+    // 光标点进第 3 章标题
+    await app.window.locator('.ProseMirror h2').nth(2).click();
+    await app.window.waitForTimeout(150);
+    await scrollRenderedToHeading('第6章');
+    await app.window.waitForTimeout(300);
+    expect(await topRenderedText()).toContain('第6章');
+
+    await setSourceMode(true);
+    await app.window.waitForTimeout(300);
+    const topLine = await sourceTopLine();
+    expect(topLine).toContain('第6章');
+    expect(topLine).not.toContain('第1章');
+    await setSourceMode(false);
+  });
+
+  test('源码光标在第 3 章、向下滚动到第 6 章 → 切回渲染停在第 6 章', async () => {
+    await loadContent(app, chaptersDoc());
+    await app.window.locator('.ProseMirror h2').nth(2).click();
+    await app.window.waitForTimeout(150);
+    await setSourceMode(true);
+    await app.window.waitForTimeout(300);
+
+    // 源码区滚动到第 6 章行（光标仍在第 3 章）
+    await app.window.evaluate(() => {
+      const el = document.getElementById('source-textarea')!;
+      const text = el.textContent ?? '';
+      const idx = text.indexOf('## 第6章');
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let acc = 0;
+      let node: Text | null = null;
+      let off = 0;
+      while (walker.nextNode()) {
+        const n = walker.currentNode as Text;
+        if (idx < acc + n.data.length) {
+          node = n;
+          off = idx - acc;
+          break;
+        }
+        acc += n.data.length;
+      }
+      if (node) {
+        const range = document.createRange();
+        range.setStart(node, off);
+        range.collapse(true);
+        const r = range.getBoundingClientRect();
+        el.scrollTop = el.scrollTop + r.top - el.getBoundingClientRect().top;
+      }
+    });
+    await app.window.waitForTimeout(300);
+    expect(await sourceTopLine()).toContain('第6章');
+
+    await setSourceMode(false);
+    await app.window.waitForTimeout(400);
+    expect(await topRenderedText()).toContain('第6章');
+  });
+
+  test('标题文本重复（第 N 章段落前缀同名）按打分+比例定位，不跳回第一次出现处', async () => {
+    const doc = chaptersDoc();
+    await loadContent(app, doc);
+    await app.window.locator('.ProseMirror h2').nth(5).click(); // 第6章
+    await app.window.waitForTimeout(150);
+    await setSourceMode(true);
+    await app.window.waitForTimeout(300);
+    // 光标应落在「## 第6章」标题行（行起点前缀为 "## "，行内偏移指向标题文本），
+    // 而不是被后面正文段落「第6章第1段…」抢先命中或退到第 1 章
+    const caretInfo = await app.window.evaluate(() => {
+      const el = document.getElementById('source-textarea');
+      const sel = window.getSelection();
+      if (!el || !sel || sel.rangeCount === 0) return null;
+      const range = sel.getRangeAt(0);
+      const pre = range.cloneRange();
+      pre.selectNodeContents(el);
+      pre.setEnd(range.startContainer, range.startOffset);
+      const off = pre.toString().length;
+      const lineStart = off - ((el.textContent ?? '').slice(0, off).split('\n').pop() ?? '').length;
+      const line = (el.textContent ?? '').slice(lineStart).split('\n')[0] ?? '';
+      return { line: line.trim(), off };
+    });
+    expect(caretInfo).toBeTruthy();
+    expect(caretInfo!.line).toBe('## 第6章');
+    await setSourceMode(false);
   });
 });

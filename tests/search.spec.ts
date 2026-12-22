@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { launchApp, closeApp, loadContent, type AppHandle } from './helpers';
+import { launchApp, closeApp, loadContent, sendCommand, type AppHandle } from './helpers';
 
 /* ============================================================
  * 搜索栏（Ctrl+F 查找 / Ctrl+H 替换）e2e
@@ -44,6 +44,16 @@ async function setEditorContent(text: string): Promise<void> {
   // 输入覆盖选区（不再单独 Delete 清空）
   await app.window.keyboard.type(text);
   await app.window.waitForTimeout(300);
+}
+
+async function setSourceMode(activate: boolean): Promise<void> {
+  const active = await app.window
+    .locator('#app')
+    .evaluate((el) => el.classList.contains('source-mode'));
+  if (active !== activate) {
+    await sendCommand(app, 'view:source');
+    await app.window.waitForTimeout(250);
+  }
 }
 
 // ========== 搜索功能 ==========
@@ -307,5 +317,68 @@ test.describe('回归：匹配/替换语义与 Ctrl+H 状态机', () => {
     } finally {
       app.window.off('pageerror', collect);
     }
+  });
+});
+
+// ========== 搜索选项（区分大小写 / 全词 / 正则） ==========
+
+test.describe('搜索选项', () => {
+  test.beforeEach(async () => {
+    await ensureSearchClosed();
+    // 选项在关闭态也可点击重置（搜索栏可见才能点 → 先临时打开）
+    await app.window.keyboard.press('Control+f');
+    for (const id of ['#search-option-case', '#search-option-word', '#search-option-regex']) {
+      const btn = app.window.locator(id);
+      if ((await btn.getAttribute('aria-pressed')) === 'true') await btn.click();
+    }
+    await app.window.locator('#search-close').click();
+    await expect(app.window.locator('#search-bar')).toBeHidden();
+  });
+
+  test('区分大小写 / 全词 / 正则计数与非法正则提示', async () => {
+    await setEditorContent('Hello hello HELLO world hello2');
+    await app.window.keyboard.press('Control+f');
+    await app.window.locator('#search-input').fill('hello');
+    await app.window.waitForTimeout(400);
+    await expect(app.window.locator('#search-match-count')).toHaveText('1/4');
+
+    await app.window.locator('#search-option-case').click();
+    await app.window.waitForTimeout(300);
+    await expect(app.window.locator('#search-match-count')).toHaveText('1/2');
+
+    await app.window.locator('#search-option-case').click();
+    await app.window.locator('#search-option-word').click();
+    await app.window.waitForTimeout(300);
+    // hello2 不算全词命中
+    await expect(app.window.locator('#search-match-count')).toHaveText('1/3');
+
+    await app.window.locator('#search-option-word').click();
+    await app.window.locator('#search-option-regex').click();
+    await app.window.locator('#search-input').fill('h[ae]llo');
+    await app.window.waitForTimeout(300);
+    await expect(app.window.locator('#search-match-count')).toHaveText('1/4');
+
+    await app.window.locator('#search-input').fill('([');
+    await app.window.waitForTimeout(300);
+    await expect(app.window.locator('#search-match-count')).toHaveText('正则无效');
+    await app.window.locator('#search-input').fill('');
+  });
+
+  test('源码模式全部替换遵循选项（区分大小写）', async () => {
+    await setEditorContent('Hello hello hello');
+    await setSourceMode(true);
+    await app.window.keyboard.press('Control+h');
+    await app.window.locator('#search-input').fill('hello');
+    await app.window.locator('#replace-input').fill('hi');
+    await app.window.locator('#search-option-case').click();
+    await app.window.waitForTimeout(300);
+    await expect(app.window.locator('#search-match-count')).toHaveText('1/2');
+    await app.window.locator('#btn-replace-all').click();
+    await app.window.waitForTimeout(400);
+    const text = (await app.window.locator('#source-textarea').textContent()) ?? '';
+    expect(text).toContain('Hello hi hi');
+    await app.window.locator('#search-option-case').click();
+    await app.window.locator('#search-close').click();
+    await setSourceMode(false);
   });
 });

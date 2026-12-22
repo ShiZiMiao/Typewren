@@ -10,6 +10,7 @@ import type { EditorView } from '@milkdown/kit/prose/view';
 
 import { insertTextViaInputEvent } from '@/util/inputEvent';
 import { screenPxToLocal } from './zoom';
+import { findMatches } from './searchMatcher';
 
 /** 文档变化后重扫高亮的防抖窗口（陈旧 Range 立即作废不受此延迟影响） */
 const SEARCH_REFRESH_DEBOUNCE_MS = 150;
@@ -46,6 +47,12 @@ class SearchBarController implements SearchBar {
   private replaceVisible = false;
   private currentRanges: Range[] = [];
   private refreshTimer: number | undefined;
+  private optionCase = false;
+  private optionWord = false;
+  private optionRegex = false;
+  private caseBtn!: HTMLButtonElement;
+  private wordBtn!: HTMLButtonElement;
+  private regexBtn!: HTMLButtonElement;
 
   constructor(
     private readonly parent: HTMLElement,
@@ -72,13 +79,27 @@ class SearchBarController implements SearchBar {
     const btnToggleReplace = this.makeButton('search-toggle-replace', '切换替换 (Ctrl+H)', '⇄');
     const btnClose = this.makeButton('search-close', '关闭 (Esc)', '✕');
 
+    // 搜索选项（区分大小写 / 全词 / 正则）
+    this.caseBtn = this.makeButton('search-option-case', '区分大小写', 'Aa');
+    this.caseBtn.classList.add('search-option-btn');
+    this.caseBtn.setAttribute('aria-pressed', 'false');
+    this.wordBtn = this.makeButton('search-option-word', '全词匹配', 'ab');
+    this.wordBtn.classList.add('search-option-btn');
+    this.wordBtn.setAttribute('aria-pressed', 'false');
+    this.regexBtn = this.makeButton('search-option-regex', '正则表达式', '.*');
+    this.regexBtn.classList.add('search-option-btn');
+    this.regexBtn.setAttribute('aria-pressed', 'false');
+
     this.container.append(
       this.input,
       this.matchCount,
       btnPrev,
       btnNext,
       btnToggleReplace,
-      btnClose
+      btnClose,
+      this.caseBtn,
+      this.wordBtn,
+      this.regexBtn
     );
 
     // ---------- 替换行 ----------
@@ -156,6 +177,37 @@ class SearchBarController implements SearchBar {
     btnToggleReplace.addEventListener('click', () => this.toggleReplace());
     btnReplace.addEventListener('click', () => this.replaceCurrent());
     btnReplaceAll.addEventListener('click', () => this.replaceAllMatches());
+
+    // 选项按钮：切换后以当前关键词重扫
+    const bindOption = (btn: HTMLButtonElement, kind: 'case' | 'word' | 'regex'): void => {
+      btn.addEventListener('click', () => {
+        if (kind === 'case') this.optionCase = !this.optionCase;
+        else if (kind === 'word') this.optionWord = !this.optionWord;
+        else this.optionRegex = !this.optionRegex;
+        this.syncOptionButtons();
+        this.doHighlight(this.lastKeyword);
+      });
+    };
+    bindOption(this.caseBtn, 'case');
+    bindOption(this.wordBtn, 'word');
+    bindOption(this.regexBtn, 'regex');
+  }
+
+  private syncOptionButtons(): void {
+    this.caseBtn.classList.toggle('active', this.optionCase);
+    this.caseBtn.setAttribute('aria-pressed', String(this.optionCase));
+    this.wordBtn.classList.toggle('active', this.optionWord);
+    this.wordBtn.setAttribute('aria-pressed', String(this.optionWord));
+    this.regexBtn.classList.toggle('active', this.optionRegex);
+    this.regexBtn.setAttribute('aria-pressed', String(this.optionRegex));
+  }
+
+  private searchOptions(): { caseSensitive: boolean; wholeWord: boolean; regex: boolean } {
+    return {
+      caseSensitive: this.optionCase,
+      wholeWord: this.optionWord,
+      regex: this.optionRegex
+    };
   }
 
   private getEditorDom(): HTMLElement | null {
@@ -190,7 +242,7 @@ class SearchBarController implements SearchBar {
     if (!targetEl) return;
 
     this.lastKeyword = keyword;
-    const lowerKeyword = keyword.toLowerCase();
+    const options = this.searchOptions();
 
     // 收集所有文本节点
     const walker = document.createTreeWalker(targetEl, NodeFilter.SHOW_TEXT);
@@ -199,30 +251,29 @@ class SearchBarController implements SearchBar {
       textNodes.push(walker.currentNode as Text);
     }
 
-    // 查找所有匹配并创建 Range
+    // 查找所有匹配并创建 Range（每个文本节点内用统一 matcher）
     const ranges: Range[] = [];
-    textNodes.forEach((node) => {
+    let regexError = false;
+    for (const node of textNodes) {
       const text = node.textContent || '';
-      const lowerText = text.toLowerCase();
-
-      let pos = 0;
-      while (pos < lowerText.length) {
-        const idx = lowerText.indexOf(lowerKeyword, pos);
-        if (idx === -1) break;
-
-        const range = new Range();
-        range.setStart(node, idx);
-        range.setEnd(node, idx + keyword.length);
-        ranges.push(range);
-
-        this.totalMatches++;
-        // 匹配推进必须**非重叠**（idx + keyword.length），与 replaceAll 的推进
-        // 同口径：旧实现 pos = idx + 1 允许重叠匹配（'aa' 在 'aaaa' 记 3 处），
-        // 而替换按非重叠只替 2 处——计数与替换结果对不上；渲染模式"全部替换"
-        // 还会对重叠区间反向 insertText 互相踩踏、破坏正文
-        pos = idx + keyword.length;
+      const matches = findMatches(text, keyword, options);
+      if (matches === null) {
+        regexError = true;
+        break;
       }
-    });
+      for (const { start, end } of matches) {
+        const range = new Range();
+        range.setStart(node, start);
+        range.setEnd(node, end);
+        ranges.push(range);
+        this.totalMatches++;
+      }
+    }
+
+    if (regexError) {
+      this.matchCount.textContent = '正则无效';
+      return;
+    }
 
     this.currentRanges = ranges;
     if (this.totalMatches === 0) {
@@ -392,23 +443,16 @@ class SearchBarController implements SearchBar {
     if (!sourceEl) return;
 
     const text = sourceEl.textContent || '';
-    const lowerText = text.toLowerCase();
-    const lowerKeyword = this.lastKeyword.toLowerCase();
+    const matches = findMatches(text, this.lastKeyword, this.searchOptions());
+    if (!matches || matches.length === 0) return;
 
     let result = '';
     let lastIndex = 0;
-    let count = 0;
-
-    while (true) {
-      const idx = lowerText.indexOf(lowerKeyword, lastIndex);
-      if (idx === -1) break;
-
-      result += text.slice(lastIndex, idx) + replaceText;
-      lastIndex = idx + this.lastKeyword.length;
-      count++;
+    for (const { start, end } of matches) {
+      result += text.slice(lastIndex, start) + replaceText;
+      lastIndex = end;
     }
-
-    if (count === 0) return;
+    if (matches.length === 0) return;
     result += text.slice(lastIndex);
 
     // 全选后整体插入，作为一次撤销操作

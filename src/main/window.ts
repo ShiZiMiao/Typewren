@@ -130,6 +130,13 @@ export function createMainWindow(): BrowserWindow {
   // 右键菜单（编辑命令 / 链接 / 拼写建议；图片复制由「复制」链路承担，见 contextMenu.ts）
   attachContextMenu(win);
 
+  // 全屏变化通知渲染层：隐藏/恢复标题栏、菜单栏、状态栏（写作全屏）
+  const sendFullScreen = (): void => {
+    if (!win.isDestroyed()) win.webContents.send('fullscreen:changed', win.isFullScreen());
+  };
+  win.on('enter-full-screen', sendFullScreen);
+  win.on('leave-full-screen', sendFullScreen);
+
   // 启动标志经 URL query 传给 preload（沙箱 preload 拿不到 process.argv/env）
   const launchParams = new URLSearchParams();
   if (isTestMode()) launchParams.set('twtest', '1');

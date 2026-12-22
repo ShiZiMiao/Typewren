@@ -9,6 +9,7 @@ import {
   isMarkdownPath,
   isOpenablePath,
   isImagePath,
+  isExportPath,
   isSaveAsPayload,
   type CommandName,
   type DirEntry,
@@ -96,25 +97,28 @@ export interface IpcHandlerDeps {
 
 export function registerIpcHandlers(deps: IpcHandlerDeps): void {
   // ---------- 打开文件 ----------
-  ipcMain.handle('dialog:open-file', async (event): Promise<FileContentPayload | null> => {
+  ipcMain.handle('dialog:open-file', async (event): Promise<FileContentPayload[] | null> => {
     const win = winOf(event.sender);
     if (!win) return null;
 
     const result = await dialog.showOpenDialog(win, {
       title: '打开 Markdown 文件',
-      properties: ['openFile'],
+      properties: ['openFile', 'multiSelections'],
       filters: MD_FILTERS
     });
     if (result.canceled || result.filePaths.length === 0) return null;
 
-    const filePath = result.filePaths[0];
-    try {
-      const content = await fsp.readFile(filePath, 'utf-8');
-      return { path: filePath, content };
-    } catch (error) {
-      showErrorDialog('无法读取文件', String(error));
-      return null;
+    const loaded: FileContentPayload[] = [];
+    for (const filePath of result.filePaths) {
+      try {
+        const content = await fsp.readFile(filePath, 'utf-8');
+        loaded.push({ path: filePath, content });
+      } catch (error) {
+        // 单个文件读失败：弹异步错误框，继续尝试其余（全部失败则返回 null）
+        showErrorDialog('无法读取文件', String(error));
+      }
     }
+    return loaded.length > 0 ? loaded : null;
   });
 
   // ---------- 另存为 ----------
@@ -212,6 +216,11 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
     if (win) forceCloseWindow(win);
   });
 
+  ipcMain.handle('win:is-fullscreen', (event): boolean => {
+    const win = winOf(event.sender);
+    return win ? win.isFullScreen() : false;
+  });
+
   // ---------- 拉取本窗口的待打开文件（新窗口就绪后主动取，取后即删） ----------
   ipcMain.handle('file:take-pending-open', async (event): Promise<PendingOpenResult | null> => {
     const record = pendingOpens.get(event.sender);
@@ -293,11 +302,11 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
 
   // ---------- 在资源管理器中显示文件 ----------
   ipcMain.on('file:show-in-folder', (_event, filePath: unknown) => {
-    // 只放行可打开文档 / 图片路径：不过滤的话渲染层可让资源管理器"定位"任意字符串
+    // 只放行可打开文档 / 图片 / 导出产物路径：不过滤的话渲染层可让资源管理器"定位"任意字符串
     if (
       typeof filePath === 'string' &&
       filePath.length > 0 &&
-      (isOpenablePath(filePath) || isImagePath(filePath))
+      (isOpenablePath(filePath) || isImagePath(filePath) || isExportPath(filePath))
     ) {
       shell.showItemInFolder(resolve(filePath));
     }
