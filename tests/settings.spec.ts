@@ -232,11 +232,20 @@ test.describe('宽度调整保持阅读位置（滚动锚定）', () => {
         () => document.getElementById('editor-container')!.scrollTop
       );
       // 只断言落在文档中部（不在文档头/尾）——具体段号随字体度量平台差异变化，
-      // 硬编码段号在 CI 上会误报（本地第 4 段、CI 第 24 段，scrollTop 相同）
-      const mid = before.match(/^第 (\d+) 段/);
-      expect(mid).not.toBeNull();
-      expect(Number(mid![1])).toBeGreaterThan(2);
-      expect(Number(mid![1])).toBeLessThan(75);
+      // 硬编码段号在 CI 上会误报（同一 scrollTop 本地/CI 段号不同）
+      const beforeNo = Number((before.match(/^第 (\d+) 段/) ?? [])[1] ?? NaN);
+      expect(beforeNo).toBeGreaterThan(2);
+      expect(beforeNo).toBeLessThan(75);
+      /** 顶部段落序号（容许 ±1 段：窗口变宽时顶部被裁掉一部分的块变矮后
+       *  可能整段滑出视口，顶部的第一个可见段落顺延为下一段，非位置丢失） */
+      const topParagraphNo = async (): Promise<number> => {
+        const m = (await topVisibleText()).match(/^第 (\d+) 段/);
+        return m ? Number(m[1]) : NaN;
+      };
+      const expectNear = async (): Promise<void> => {
+        const afterNo = await topParagraphNo();
+        expect(Math.abs(afterNo - beforeNo)).toBeLessThanOrEqual(1);
+      };
 
       // 通过偏好设置改编辑区宽度 → 关闭对话框后阅读位置不变（不被滚回光标处）
       await sendCommand(local, 'file:preferences');
@@ -246,11 +255,11 @@ test.describe('宽度调整保持阅读位置（滚动锚定）', () => {
       await local.window.keyboard.press('Escape');
       await expect(local.window.locator('#settings-dialog')).toBeHidden({ timeout: 3000 });
       await local.window.waitForTimeout(350);
-      expect(await topVisibleText()).toBe(before);
+      await expectNear();
       const scrollAfter = await local.window.evaluate(
         () => document.getElementById('editor-container')!.scrollTop
       );
-      // 宽度变窄后换行增多、scrollTop 可增大，但不应退回光标/文档头部（1500 附近是 41 段）
+      // 宽度变窄后换行增多、scrollTop 可增大，但不应退回光标/文档头部
       expect(scrollAfter).toBeGreaterThanOrEqual(scrollBefore - 5);
 
       // 窗口宽度变化（编辑区可用宽度变化）同样保持顶部内容
@@ -260,16 +269,16 @@ test.describe('宽度调整保持阅读位置（滚动锚定）', () => {
           BrowserWindow.getAllWindows()[0].setSize(w, 900);
         }, width);
         await local.window.waitForTimeout(350);
-        expect(await topVisibleText()).toBe(before);
+        await expectNear();
       }
 
       // 侧边栏收起 / 展开（可用宽度变化）同样保持顶部内容
       await sendCommand(local, 'view:outline');
       await local.window.waitForTimeout(400);
-      expect(await topVisibleText()).toBe(before);
+      await expectNear();
       await sendCommand(local, 'view:outline');
       await local.window.waitForTimeout(400);
-      expect(await topVisibleText()).toBe(before);
+      await expectNear();
     } finally {
       await closeApp(local);
     }
