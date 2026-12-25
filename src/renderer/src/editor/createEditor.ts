@@ -59,6 +59,7 @@ import { tableTools } from './tableTools';
 import { taskListToggle } from './taskToggle';
 import { linkOpenPlugin } from './linkOpen';
 import { linkEditBarPlugin } from './linkEditBar';
+import { handleMarkdownPaste, markdownPastePlugin } from './markdownPaste';
 import { footnoteNavPlugin } from './footnoteNav';
 import { writingPlugin, WritingModes, type WritingModesLike } from '../ui/writingModes';
 
@@ -201,9 +202,12 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
           // 不能写死在这里：attributes 会在每次视图更新时重写，覆盖开关状态
           class: 'typewren-prosemirror'
         },
-        handlePaste: (_view, event) => {
-          if (options.onPaste) return options.onPaste(event);
-          return false;
+        handlePaste: (view, event) => {
+          // 图片/富文本未命中时：纯文本 Markdown 自动转换（见 markdownPaste.ts）。
+          // 必须在 direct props 层拦截：prosemirror-tables 的 handlePaste 注册在
+          // 插件层（gfm），表格单元格内粘贴多行会先把文本拆成多列。
+          if (options.onPaste && options.onPaste(event)) return true;
+          return handleMarkdownPaste(ctx, view, event);
         },
         handleDOMEvents: {
           ...prev.handleDOMEvents,
@@ -317,6 +321,8 @@ export async function createEditor(options: CreateEditorOptions): Promise<Editor
     .use(linkOpenPlugin)
     // 已有链接编辑条（光标在链接内浮现：改地址 / 移除链接）
     .use(linkEditBarPlugin)
+    // Shift 按键跟踪（Markdown 粘贴的"纯文本粘贴"判定用，见 markdownPaste.ts）
+    .use(markdownPastePlugin)
     // 脚注引用点击跳转对应定义并短暂高亮
     .use(footnoteNavPlugin)
     .use(writingPlugin(() => writingModesSlot ?? new NullModes()))

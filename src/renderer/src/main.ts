@@ -53,6 +53,7 @@ import {
 } from '@/services/imagePasteService';
 import { refreshAllImageSrcs, setImageDocDirProvider } from '@/editor/imageView';
 import { installRichPaste } from '@/editor/richPaste';
+import { setMarkdownPasteEnabled } from '@/editor/markdownPaste';
 import { setMermaidThemeSource } from '@/editor/mermaid';
 import { registerCommandRouter } from '@/commandRouter';
 import { localStore, sessionStore } from '@/util/storage';
@@ -466,7 +467,8 @@ async function bootstrap(): Promise<void> {
     'view:focus-mode': writingModes.isFocus,
     'view:typewriter-mode': writingModes.isTypewriter,
     'edit:spellcheck': spellcheck.isEnabled,
-    'edit:auto-pairs': autoPairs.isEnabled
+    'edit:auto-pairs': autoPairs.isEnabled,
+    'edit:markdown-paste': getAppSettings().markdownPaste
   });
   // 设置存储 → 运行时生效点（spellcheck/autoPairs 初始已由构造器处理，
   // 这里只重装定时器：自动保存 / 崩溃恢复草稿间隔）
@@ -474,7 +476,8 @@ async function bootstrap(): Promise<void> {
     spellcheck: (enabled) => spellcheck.setEnabled(enabled),
     autoPairs: (enabled) => autoPairs.setEnabled(enabled),
     autoSave: (enabled, intervalSec) => fileService.setAutoSave(enabled, intervalSec),
-    draftInterval: (sec) => fileService.setDraftInterval(sec)
+    draftInterval: (sec) => fileService.setDraftInterval(sec),
+    markdownPaste: (enabled) => setMarkdownPasteEnabled(enabled)
   });
   const sourceMode = new SourceModeController(
     instance.editor,

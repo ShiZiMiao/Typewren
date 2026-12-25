@@ -38,6 +38,7 @@ import {
 import { absolutePathOrEmpty } from '../src/shared/pathKey';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../src/shared/settings';
 import { parseQuizData } from '../src/renderer/src/editor/quizDataParser';
+import { looksLikeMarkdown, isRichClipboardHtml } from '../src/renderer/src/editor/markdownDetect';
 import { computeTableScrollState } from '../src/renderer/src/editor/tableScroll';
 import { classifyLinkHref, planLinkOpen } from '../src/main/openLink';
 import {
@@ -442,6 +443,58 @@ test.describe('shared/settings 校验', () => {
     expect(s.theme).toBe('system');
     expect(s.spellcheck).toBe(false);
     expect(s.autoPairs).toBe(true);
+  });
+
+  test('markdownPaste 默认开启，类型错误回落默认', () => {
+    expect(DEFAULT_SETTINGS.markdownPaste).toBe(true);
+    expect(sanitizeSettings({ markdownPaste: false }).markdownPaste).toBe(false);
+    expect(sanitizeSettings({ markdownPaste: 'no' } as unknown).markdownPaste).toBe(true);
+  });
+});
+
+test.describe('Markdown 粘贴识别（looksLikeMarkdown / isRichClipboardHtml）', () => {
+  test('块级与行内 Markdown 特征命中', () => {
+    expect(looksLikeMarkdown('# 标题')).toBe(true);
+    expect(looksLikeMarkdown('- 列表项')).toBe(true);
+    expect(looksLikeMarkdown('1. 有序项')).toBe(true);
+    expect(looksLikeMarkdown('> 引用')).toBe(true);
+    expect(looksLikeMarkdown('```js\nconst a = 1;\n```')).toBe(true);
+    expect(looksLikeMarkdown('**粗体**')).toBe(true);
+    expect(looksLikeMarkdown('~~删除线~~')).toBe(true);
+    expect(looksLikeMarkdown('行内 `code`')).toBe(true);
+    expect(looksLikeMarkdown('[链接](https://example.com)')).toBe(true);
+    expect(looksLikeMarkdown('行内 $a^2 + b^2$ 公式')).toBe(true);
+    expect(looksLikeMarkdown('$$\nE=mc^2\n$$')).toBe(true);
+    expect(looksLikeMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |')).toBe(true);
+    expect(looksLikeMarkdown('---\ntitle: 文档\n---\n\n正文')).toBe(true);
+    expect(looksLikeMarkdown('这是 *斜体* 文本')).toBe(true);
+    expect(looksLikeMarkdown('这是 _斜体_ 文本')).toBe(true);
+    expect(looksLikeMarkdown('[TOC]')).toBe(true);
+    expect(looksLikeMarkdown('<details>\n<summary>展开</summary>\n\n答案\n</details>')).toBe(true);
+  });
+
+  test('普通散文 / 代码片段不误判', () => {
+    expect(looksLikeMarkdown('')).toBe(false);
+    expect(looksLikeMarkdown('   \n  ')).toBe(false);
+    expect(looksLikeMarkdown('这是一段普通文本')).toBe(false);
+    expect(looksLikeMarkdown('第一行\n第二行没有语法')).toBe(false);
+    expect(looksLikeMarkdown('价格是 $5 和 $10')).toBe(false);
+    expect(looksLikeMarkdown('2 * 3 * 4 = 24')).toBe(false);
+    expect(looksLikeMarkdown('foo_bar_baz 和 snake_case_name')).toBe(false);
+    // 单独的 --- 分隔线（不含 frontmatter/title 形态）不按 frontmatter 认，但仍是 thematic break
+    // → 这里断言的是"普通对话文本"不命中
+    expect(looksLikeMarkdown('hello world, this is plain text.')).toBe(false);
+  });
+
+  test('富文本 HTML 识别（data-pm-slice / 语义标签 vs 纯文本包装）', () => {
+    expect(isRichClipboardHtml('')).toBe(false);
+    expect(isRichClipboardHtml('<div>纯文本包装</div>')).toBe(false);
+    expect(isRichClipboardHtml('<span style="white-space: pre-wrap"># 标题</span>')).toBe(false);
+    expect(isRichClipboardHtml('<meta charset="utf-8"></meta><p>纯文本</p>')).toBe(false);
+    expect(isRichClipboardHtml('<h1>标题</h1>')).toBe(true);
+    expect(isRichClipboardHtml('<p><strong>粗体</strong></p>')).toBe(true);
+    expect(isRichClipboardHtml('<ul><li>项</li></ul>')).toBe(true);
+    expect(isRichClipboardHtml('<p data-pm-slice="1 1 []">x</p>')).toBe(true);
   });
 });
 

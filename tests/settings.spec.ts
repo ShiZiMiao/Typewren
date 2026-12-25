@@ -57,6 +57,8 @@ test.describe('偏好设置', () => {
     await expect(app.window.locator('#settings-theme')).toHaveValue('system');
     await expect(app.window.locator('#settings-autosave')).not.toBeChecked();
     await expect(app.window.locator('#settings-draft-interval')).toHaveValue('30');
+    // 粘贴 Markdown 自动转换默认开启
+    await expect(app.window.locator('#settings-markdown-paste')).toBeChecked();
   });
 
   test('排版修改即时生效（字号/行距/宽度/字体）', async () => {

@@ -122,6 +122,9 @@ export class SettingsDialog {
         }),
         this.checkboxRow('成对符号补全', 'settings-autopairs', (v) => {
           updateAppSettings({ autoPairs: v });
+        }),
+        this.checkboxRow('粘贴 Markdown 时自动转换', 'settings-markdown-paste', (v) => {
+          updateAppSettings({ markdownPaste: v });
         })
       ])
     );
@@ -202,6 +205,7 @@ export class SettingsDialog {
     this.setValue('#settings-draft-interval', String(s.draftInterval));
     this.setChecked('#settings-spellcheck', s.spellcheck);
     this.setChecked('#settings-autopairs', s.autoPairs);
+    this.setChecked('#settings-markdown-paste', s.markdownPaste);
     const intervalInput = this.overlay?.querySelector<HTMLInputElement>(
       '#settings-autosave-interval'
     );

@@ -30,6 +30,8 @@ export interface AppSettings {
   draftInterval: number;
   /** 成对符号补全 */
   autoPairs: boolean;
+  /** 粘贴纯文本 Markdown 时自动转换为渲染格式 */
+  markdownPaste: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -42,7 +44,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSaveInterval: 60,
   spellcheck: false,
   draftInterval: 30,
-  autoPairs: true
+  autoPairs: true,
+  markdownPaste: true
 };
 
 /** 0.8.3 之前的行距默认值。存量 settings.json 里的 1.75 多为旧默认写入的
@@ -126,7 +129,8 @@ export function sanitizeSettings(value: unknown): AppSettings {
       L.draftInterval.max,
       DEFAULT_SETTINGS.draftInterval
     ),
-    autoPairs: bool(raw.autoPairs, DEFAULT_SETTINGS.autoPairs)
+    autoPairs: bool(raw.autoPairs, DEFAULT_SETTINGS.autoPairs),
+    markdownPaste: bool(raw.markdownPaste, DEFAULT_SETTINGS.markdownPaste)
   };
 }
 

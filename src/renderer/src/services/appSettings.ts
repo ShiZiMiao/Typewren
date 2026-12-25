@@ -20,6 +20,7 @@ export interface CapabilityAppliers {
   autoPairs(enabled: boolean): void;
   autoSave(enabled: boolean, intervalSec: number): void;
   draftInterval(sec: number): void;
+  markdownPaste(enabled: boolean): void;
 }
 
 /* ---------- legacy localStorage 一次性迁移（升级用户保留原偏好） ---------- */
@@ -68,6 +69,7 @@ function applyCapabilities(s: AppSettings): void {
   appliers.autoPairs(s.autoPairs);
   appliers.autoSave(s.autoSave, s.autoSaveInterval);
   appliers.draftInterval(s.draftInterval);
+  appliers.markdownPaste(s.markdownPaste);
 }
 
 function applyAll(s: AppSettings, themeChanged: boolean): void {
@@ -107,6 +109,7 @@ export function registerCapabilityAppliers(a: CapabilityAppliers): void {
   appliers = a;
   appliers.autoSave(current.autoSave, current.autoSaveInterval);
   appliers.draftInterval(current.draftInterval);
+  appliers.markdownPaste(current.markdownPaste);
 }
 
 /** 启动时读取设置（须早于 createEditor：首帧排版/主题即正确） */

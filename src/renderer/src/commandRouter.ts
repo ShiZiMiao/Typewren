@@ -30,6 +30,7 @@ import type { AutoPairsController } from '@/editor/autoPairs';
 import type { BackgroundSettingsController } from '@/ui/backgroundSettings';
 import type { SettingsDialog } from '@/ui/settingsDialog';
 import { showExportToast } from '@/ui/exportToast';
+import { getAppSettings, updateAppSettings } from '@/services/appSettings';
 
 /* ============================================================
  * 命令路由：主进程菜单 / 快捷键命令 (cmd 通道) → 编辑器与 UI 操作
@@ -264,6 +265,9 @@ export function registerCommandRouter(deps: CommandRouterDeps): void {
         break;
       case 'edit:auto-pairs':
         deps.autoPairs.toggle();
+        break;
+      case 'edit:markdown-paste':
+        updateAppSettings({ markdownPaste: !getAppSettings().markdownPaste });
         break;
 
       default:

@@ -428,6 +428,7 @@ export type CommandName =
   | 'view:zoom-reset'
   | 'edit:spellcheck'
   | 'edit:auto-pairs'
+  | 'edit:markdown-paste'
   | 'file:open-smart'
   | 'file:preferences'
   | 'global:show-in-folder';

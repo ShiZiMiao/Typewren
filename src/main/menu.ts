@@ -130,7 +130,8 @@ function buildTemplate(): CommandMenuItem[] {
         item('替换…', 'edit:replace', 'CmdOrCtrl+H'),
         { type: 'separator' },
         item('拼写检查', 'edit:spellcheck'),
-        item('成对符号补全', 'edit:auto-pairs')
+        item('成对符号补全', 'edit:auto-pairs'),
+        item('粘贴 Markdown 时自动转换', 'edit:markdown-paste')
       ]
     },
     // ---------- 格式 ----------
