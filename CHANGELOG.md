@@ -1,5 +1,25 @@
 # 更新日志
 
+## [0.8.6] - 2026-12-25
+
+### 新增
+
+- **粘贴 Markdown 纯文本自动转换**：在渲染视图粘贴纯文本 Markdown（从 AI 对话、
+  源码模式或其他 Markdown 文件复制）时自动解析为富文本节点（标题 / 列表 / 表格 /
+  代码块 / 公式 / Mermaid 等），不再把 `# `、`**` 等语法标记原样显示。单段落行内
+  Markdown（如 `**重点**`）在光标处就地插入不拆段；表格单元格内逐行解析、行间转
+  单元格换行（`<br>`），表格结构不变；代码块 / 行内代码内保持字面粘贴；Shift+粘贴、
+  富文本 HTML 粘贴、普通散文与设置项关闭时维持原有行为。偏好设置与「编辑」菜单新增
+  「粘贴 Markdown 时自动转换」开关（默认开启）。
+
+### 工程
+
+- 新增 tests/markdownPaste.spec.ts（7 例：块级转换 / 行内插入不拆段 / 普通文本不转换 /
+  代码块字面 / 开关关闭 / 表格单元格换行 / Shift 纯文本）+ unit.spec 的
+  `looksLikeMarkdown` / `isRichClipboardHtml` / settings 校验；AGENTS.md 决策 #29
+  记录接线坑（须在 handlePaste direct props 层拦截，否则表格单元格内粘贴多行会被
+  prosemirror-tables 先拆成多列）。
+
 ## [0.8.5] - 2026-12-22
 
 ### 新增
